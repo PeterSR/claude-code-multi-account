@@ -1,21 +1,80 @@
 package cli
 
-import ma "github.com/PeterSR/claude-code-multi-account-spec/go"
+import (
+	"strings"
 
-// cmdMove is registered but waits for spec B8. Wire it by setting Env.Mover in main.go.
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
+)
+
+// cmdMove moves a session to another account (spec B8): plan, ask, hop, print the resume command.
 func cmdMove(e *Env, args []string) int {
-	if e.Mover == nil {
-		e.errorf("not available yet: needs spec B8")
-		return 2
-	}
-	p, err := parseArgs(args, []string{"yes"}, nil)
+	p, err := parseArgs(args, []string{"yes", "allow-org-change"}, nil)
 	if err != nil || len(p.Pos) != 2 {
-		e.errorf("usage: ccma move <account:id> <account> [--yes]")
+		e.errorf("usage: ccma move <account:id> <account> [--yes] [--allow-org-change]")
 		return 2
 	}
 	ref, err := ma.ParseSessionRef(p.Pos[0])
 	if err != nil {
 		return e.fail(err)
 	}
-	return e.Mover.Move(e, ref, p.Pos[1], p.Bools["yes"])
+	m := e.Mover
+	if m == nil {
+		m = libMover{}
+	}
+	return m.Move(e, ref, p.Pos[1], p.Bools["yes"], p.Bools["allow-org-change"])
+}
+
+// libMover performs the move with the spec library.
+type libMover struct{}
+
+func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg bool) int {
+	s := ref.Account + ":" + ref.SessionID
+	in := e.Inputs()
+	plan, err := ma.FlowPlan(in, s, target)
+	if err != nil {
+		return e.fail(err)
+	}
+	switch plan.SourceStatus {
+	case "live":
+		e.errorf("%s is running; stop it first (ccma status lists it)", s)
+		return 1
+	case "unknown":
+		e.errorf("%s may be running (its process cannot be checked); stop it first", s)
+		return 1
+	}
+	switch plan.TargetHolds {
+	case "diverged":
+		e.errorf("%s already holds a different, continued copy of this session; nothing was moved", target)
+		return 1
+	case "other":
+		e.errorf("%s already holds files of this session but no transcript to compare; nothing was moved", target)
+		return 1
+	}
+	if plan.CrossesOrg != ma.TriFalse {
+		what := "belongs to another organization"
+		if plan.CrossesOrg == ma.TriUnknown {
+			what = "may belong to another organization (it cannot be told)"
+		}
+		e.printf("%s %s than this conversation has been sent to.", target, what)
+		e.printf("Its admins may be able to read the whole history once it continues there.")
+		if !allowOrg && !e.confirm("Move it anyway?", false) {
+			e.errorf("not moved; pass --allow-org-change to move without asking")
+			return 1
+		}
+	} else if !e.confirm("Move "+s+" to "+target+"?", yes) {
+		e.errorf("not moved")
+		return 1
+	}
+	res, err := ma.Flow(in, s, target, ma.FlowOptions{})
+	if err != nil {
+		return e.fail(err)
+	}
+	e.printf("moved %s to %s (%d files)", s, target, len(res.Copied))
+	cmd := "claude " + strings.Join(res.Resume.Args, " ")
+	if res.Resume.Cwd != nil {
+		cmd = "cd " + shellQuote(*res.Resume.Cwd) + " && " + cmd
+	}
+	e.printf("continue it with: ccma run %s -- %s", target, strings.Join(res.Resume.Args, " "))
+	e.printf("or, once %s is active: %s", target, cmd)
+	return 0
 }

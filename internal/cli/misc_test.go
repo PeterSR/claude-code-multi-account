@@ -178,17 +178,9 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-func TestMoveNotAvailable(t *testing.T) {
-	f := useFixture(t)
-	if code := f.run("move", "work:abc", "personal"); code != 2 {
-		t.Fatalf("code %d", code)
-	}
-	contains(t, f.errb.String(), "not available yet: needs spec B8")
-}
-
 type fakeMover struct{ got string }
 
-func (m *fakeMover) Move(e *Env, ref ma.SessionRef, target string, yes bool) int {
+func (m *fakeMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg bool) int {
 	m.got = ref.Account + "/" + ref.SessionID + "/" + target
 	return 0
 }
@@ -229,4 +221,57 @@ func TestDispatch(t *testing.T) {
 	if code := f.run("help"); code != 0 {
 		t.Fatal(code)
 	}
+}
+
+// moveFixture: work holds a session sent to org-a; personal's login is in orgPersonal.
+func moveFixture(t *testing.T, orgPersonal string) (*fixture, string) {
+	f := newFixture(t)
+	f.account("work", "w@example.com")
+	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"emailAddress":"p@example.com","accountUuid":"uuid-p","organizationUuid":"`+orgPersonal+`"}}`)
+	id := "11111111-2222-3333-4444-555555555555"
+	cwd := filepath.Join(f.home, "proj")
+	f.write(".claude-work/projects/"+slugOf(cwd)+"/"+id+".jsonl",
+		`{"type":"session-owner","accountUuid":"uuid-w","organizationUuid":"org-a","sessionId":"`+id+`"}`+"\n"+
+			`{"type":"user","cwd":"`+cwd+`"}`+"\n")
+	return f, id
+}
+
+func TestMoveSameOrg(t *testing.T) {
+	f, id := moveFixture(t, "org-a")
+	if code := f.run("move", "work:"+id, "personal", "--yes"); code != 0 {
+		t.Fatalf("code %d: %s", code, f.errb.String())
+	}
+	contains(t, f.out.String(), "moved work:"+id+" to personal", "--resume "+id+" --allow-account-switch", "cd "+f.home+"/proj")
+	if _, err := os.Stat(filepath.Join(f.home, ".claude-personal/projects", slugOf(filepath.Join(f.home, "proj")), id+".jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	hops, err := os.ReadDir(filepath.Join(f.home, ".local/state/claude-code-multi-account/hops"))
+	if err != nil || len(hops) != 1 {
+		t.Fatalf("hops %v %v", hops, err)
+	}
+}
+
+func TestMoveOtherOrgNeedsConsent(t *testing.T) {
+	f, id := moveFixture(t, "org-b")
+	if code := f.run("move", "work:"+id, "personal", "--yes"); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	contains(t, f.out.String(), "admins may be able to read")
+	contains(t, f.errb.String(), "--allow-org-change")
+	if _, err := os.Stat(filepath.Join(f.home, ".claude-personal/projects")); !os.IsNotExist(err) {
+		t.Fatalf("copied without consent: %v", err)
+	}
+	if code := f.run("move", "work:"+id, "personal", "--allow-org-change"); code != 0 {
+		t.Fatalf("code %d: %s", code, f.errb.String())
+	}
+}
+
+func TestMoveRefusesLive(t *testing.T) {
+	f, id := moveFixture(t, "org-a")
+	f.e.LibProcs = libTable{live: map[int]string{4242: "1"}}
+	f.write(".claude-work/sessions/4242.json", `{"pid":4242,"sessionId":"`+id+`","procStart":"1"}`)
+	if code := f.run("move", "work:"+id, "personal", "--yes"); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	contains(t, f.errb.String(), "is running")
 }

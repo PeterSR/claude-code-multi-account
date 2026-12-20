@@ -27,7 +27,7 @@ checkout that sits beside the spec repository:
     ccma shim                            print the shell function and PATH wrapper instructions
     ccma find <session-id>               locate a session in every account
     ccma sessions [--cwd DIR]            sessions of a directory in every account
-    ccma move <account:id> <account>     not available yet: needs spec B8
+    ccma move <account:id> <account>     move a stopped session to another account (asks before another organization)
     ccma limits statusline [-- cmd args] status line wrapper that records rate limits
     ccma limits hook                     StopFailure hook that records rate limits
 

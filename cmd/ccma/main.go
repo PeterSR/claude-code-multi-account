@@ -47,7 +47,6 @@ func main() {
 			return c.Run()
 		},
 		Pid: self, Executable: exe,
-		// Mover is left nil until the library offers spec B8; set it here to enable `ccma move`.
 	}
 	os.Exit(cli.Run(e, os.Args[1:]))
 }

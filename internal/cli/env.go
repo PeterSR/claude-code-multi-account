@@ -24,9 +24,9 @@ type RunSpec struct {
 	Stderr io.Writer
 }
 
-// Mover performs `ccma move` (spec B8). It is wired in main.go once the library offers B8.
+// Mover performs `ccma move` (spec B8). Nil means the spec library (libMover); tests may fake it.
 type Mover interface {
-	Move(e *Env, ref ma.SessionRef, target string, yes bool) int
+	Move(e *Env, ref ma.SessionRef, target string, yes, allowOrgChange bool) int
 }
 
 // Env is the whole outside world of the commands.

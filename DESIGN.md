@@ -51,7 +51,7 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma shim` | Print the shell function (`claude() { command ccma exec -- "$@"; }`) for bash, zsh and fish, and how to install a `claude` wrapper earlier in `PATH` for tools that do not read shell functions. The wrapper must not replace the real binary. |
 | `ccma find <id>` | Spec B4 `LocateSession` across all accounts. |
 | `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
-| `ccma move <account:id> <account> [--yes]` | Spec B8 `FlowPlan` then `Flow`. Asks before a hop whose `crossesOrg` is not `false` (another organization's admins may read the history). Prints `cd <cwd> && claude --resume <id> [--allow-account-switch]`. |
+| `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `FlowPlan` then `Flow`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints `cd <cwd> && claude --resume <id> [--allow-account-switch]`. |
 | `ccma limits statusline [-- cmd args]` | Status line wrapper: stores the payload (spec B5 path), records limits for the session's account, then runs the user's own status line command with the same stdin and prints its output. |
 | `ccma limits hook` | `StopFailure` hook: records a limit from the stored payload. |
 
