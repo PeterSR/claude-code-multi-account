@@ -17,6 +17,9 @@ import (
 func main() {
 	in, err := ma.FromProcess()
 	if err != nil {
+		if len(os.Args) > 2 && os.Args[1] == "limits" && os.Args[2] == "statusline" {
+			os.Exit(passThrough(os.Args[3:]))
+		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
@@ -49,4 +52,24 @@ func main() {
 		Pid: self, Executable: exe,
 	}
 	os.Exit(cli.Run(e, os.Args[1:]))
+}
+
+// passThrough runs the user's own status line command when ccma cannot set itself up, so a broken
+// environment never blanks the status line. It always returns 0.
+func passThrough(args []string) int {
+	fmt.Fprintln(os.Stderr, "ccma: cannot set up, running the status line command unwrapped")
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return 0
+	}
+	path, err := exec.LookPath(args[0])
+	if err != nil {
+		return 0
+	}
+	c := exec.Command(path, args[1:]...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	_ = c.Run()
+	return 0
 }

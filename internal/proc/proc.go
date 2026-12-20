@@ -24,9 +24,16 @@ type Table interface {
 	Environ(pid int) (map[string]string, error)
 }
 
+// Parenter is implemented by tables that can read the parent of any process, not only those of
+// the user (an ancestor owned by another user must still be seen). Walking the chain through it
+// does not depend on List.
+type Parenter interface {
+	Parent(pid int) (int, error)
+}
+
 // IsClaude reports whether p is a Claude Code process: argv[0] has the base name claude, or the
-// executable lies under a claude/versions/ directory, or the command line mentions
-// @anthropic-ai/claude-code.
+// executable lies under a claude/versions/ directory, or it is a node process running a cli.js or
+// cli.mjs of the @anthropic-ai/claude-code package.
 func IsClaude(p Proc) bool {
 	if len(p.Argv) > 0 && filepath.Base(p.Argv[0]) == "claude" {
 		return true
@@ -34,7 +41,29 @@ func IsClaude(p Proc) bool {
 	if strings.Contains(p.Exe, "/claude/versions/") {
 		return true
 	}
-	return strings.Contains(strings.Join(p.Argv, " "), "@anthropic-ai/claude-code")
+	return isNodeCLI(p.Argv)
+}
+
+func isNodeCLI(argv []string) bool {
+	if len(argv) < 2 {
+		return false
+	}
+	base := filepath.Base(argv[0])
+	rest, ok := strings.CutPrefix(base, "node")
+	if !ok {
+		return false
+	}
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	for _, a := range argv[1:] {
+		if (strings.HasSuffix(a, "cli.js") || strings.HasSuffix(a, "cli.mjs")) && strings.Contains(a, "@anthropic-ai/claude-code") {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseStatPPID returns the parent pid from the text of /proc/<pid>/stat. The command name is

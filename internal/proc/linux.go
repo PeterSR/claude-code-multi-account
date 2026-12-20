@@ -64,3 +64,16 @@ func (l *Linux) Environ(pid int) (map[string]string, error) {
 	}
 	return ParseEnviron(b), nil
 }
+
+// Parent implements Parenter: it reads /proc/<pid>/stat whatever the owner of the process.
+func (l *Linux) Parent(pid int) (int, error) {
+	b, err := os.ReadFile(filepath.Join(l.Root, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, fmt.Errorf("stat of %d: %w", pid, err)
+	}
+	pp, ok := ParseStatPPID(string(b))
+	if !ok {
+		return 0, fmt.Errorf("stat of %d: cannot parse the parent", pid)
+	}
+	return pp, nil
+}

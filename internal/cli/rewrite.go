@@ -9,15 +9,44 @@ import (
 	"strings"
 )
 
-// rewriteJSONPrefix rewrites every JSON string value (never an object key) that starts with from
-// so it starts with to instead. It works on the text, so key order, spacing and numbers stay
-// exactly as they were. It returns the new text and the number of values changed.
-func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, error) {
+// homeRefs are spellings of the home directory that setup cannot rewrite safely; values holding
+// one next to ".claude/" are listed for a manual edit.
+var homeRefs = []string{"~/.claude/", "$HOME/.claude/", "${HOME}/.claude/"}
+
+// replaceAll replaces every occurrence of from in s by to, except where the character before the
+// match is part of a longer name (so "/mnt/home/u/.claude/" is not "/home/u/.claude/").
+func replaceAll(s, from, to string) (string, int) {
+	var b strings.Builder
+	n := 0
+	for {
+		i := strings.Index(s, from)
+		if i < 0 {
+			break
+		}
+		b.WriteString(s[:i])
+		if i > 0 && strings.IndexByte("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.", s[i-1]) >= 0 {
+			b.WriteString(from)
+		} else {
+			b.WriteString(to)
+			n++
+		}
+		s = s[i+len(from):]
+	}
+	b.WriteString(s)
+	return b.String(), n
+}
+
+// rewriteJSONPrefix rewrites every occurrence of from inside every JSON string value (never an
+// object key) to to. It works on the text, so key order, spacing and numbers stay exactly as they
+// were. It returns the new text, the number of values changed and the values (shortened) that
+// contain a ~, $HOME or ${HOME} spelling of ".claude/" and need a manual edit.
+func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, []string, error) {
 	if !json.Valid(data) {
-		return nil, 0, fmt.Errorf("not valid JSON")
+		return nil, 0, nil, fmt.Errorf("not valid JSON")
 	}
 	var out bytes.Buffer
 	n := 0
+	var manual []string
 	for i := 0; i < len(data); {
 		c := data[i]
 		if c != '"' {
@@ -39,23 +68,45 @@ func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, error) {
 		}
 		isKey := k < len(data) && data[k] == ':'
 		var s string
-		if !isKey && json.Unmarshal(raw, &s) == nil && strings.HasPrefix(s, from) {
-			var enc bytes.Buffer
-			e := json.NewEncoder(&enc)
-			e.SetEscapeHTML(false)
-			_ = e.Encode(to + s[len(from):])
-			out.Write(bytes.TrimRight(enc.Bytes(), "\n"))
-			n++
-		} else {
+		wrote := false
+		if !isKey && json.Unmarshal(raw, &s) == nil {
+			for _, h := range homeRefs {
+				if strings.Contains(s, h) {
+					manual = append(manual, shorten(s))
+					break
+				}
+			}
+			if r, cnt := replaceAll(s, from, to); cnt > 0 {
+				var enc bytes.Buffer
+				e := json.NewEncoder(&enc)
+				e.SetEscapeHTML(false)
+				_ = e.Encode(r)
+				out.Write(bytes.TrimRight(enc.Bytes(), "\n"))
+				n++
+				wrote = true
+			}
+		}
+		if !wrote {
 			out.Write(raw)
 		}
 		i = j + 1
 	}
-	return out.Bytes(), n, nil
+	return out.Bytes(), n, manual, nil
+}
+
+func shorten(s string) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) > 100 {
+		return string(r[:100]) + "..."
+	}
+	return string(r)
 }
 
 // writeFileAtomic writes data to a temporary sibling and renames it over path, keeping the mode.
-func writeFileAtomic(path string, data []byte) error {
+func writeFileAtomic(path string, data []byte) error { return writeFileAtomicSync(path, data, true) }
+
+// writeFileAtomicSync is writeFileAtomic with the fsync optional.
+func writeFileAtomicSync(path string, data []byte, sync bool) error {
 	mode := os.FileMode(0o600)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
@@ -79,9 +130,11 @@ func writeFileAtomic(path string, data []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+	if sync {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -93,18 +146,34 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
+// rewriteResult is what rewriteFile found.
+type rewriteResult struct {
+	N      int
+	Manual []string
+	// Symlink is true when the file is a link: it was scanned but never written.
+	Symlink bool
+}
+
 // rewriteFile applies rewriteJSONPrefix to a file and writes it back only when something changed.
-func rewriteFile(path, from, to string) (int, error) {
+// A file that is itself a symbolic link is never written through; it is only scanned.
+func rewriteFile(path, from, to string) (rewriteResult, error) {
+	var res rewriteResult
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return res, err
+	}
+	res.Symlink = fi.Mode()&os.ModeSymlink != 0
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, err
+		return res, err
 	}
-	out, n, err := rewriteJSONPrefix(data, from, to)
+	out, n, manual, err := rewriteJSONPrefix(data, from, to)
 	if err != nil {
-		return 0, err
+		return res, err
 	}
-	if n == 0 {
-		return 0, nil
+	res.N, res.Manual = n, manual
+	if n == 0 || res.Symlink {
+		return res, nil
 	}
-	return n, writeFileAtomic(path, out)
+	return res, writeFileAtomic(path, out)
 }

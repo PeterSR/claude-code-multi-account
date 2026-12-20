@@ -8,10 +8,8 @@ Linux only for now. The working name `ccma` is provisional. See [DESIGN.md](DESI
 
 ## Install
 
-    go install github.com/PeterSR/claude-code-multi-account/cmd/ccma@latest
-
-Until the spec library is tagged the module uses a local `replace` directive, so build from a
-checkout that sits beside the spec repository:
+`go install ...@latest` does not work yet: the module uses a local `replace` directive for the spec
+library until that is tagged. Build from a clone that sits beside the spec repository:
 
     git clone https://github.com/PeterSR/claude-code-multi-account-spec
     git clone https://github.com/PeterSR/claude-code-multi-account
@@ -21,7 +19,7 @@ checkout that sits beside the spec repository:
 
     ccma setup <name> [--yes]            adopt ~/.claude as ~/.claude-<name> and create the slot
     ccma status [--json]                 slot, accounts, limits, live sessions, blockers
-    ccma use <account> [--stop] [--yes]  switch the slot
+    ccma use <account> [--stop]            switch the slot
     ccma run <account|@pool> [-- args]   launch claude under an account (pool: first available)
     ccma exec [-- args]                  pin to the active account and exec claude (the shim calls this)
     ccma shim                            print the shell function and PATH wrapper instructions

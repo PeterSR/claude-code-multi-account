@@ -7,7 +7,7 @@ const usage = `usage: ccma <command> [args]
 commands:
   setup <name> [--yes]                 adopt ~/.claude as ~/.claude-<name> and create the slot
   status [--json]                      slot, accounts, limits, sessions, blockers
-  use <account> [--stop] [--yes]       switch the slot
+  use <account> [--stop]               switch the slot
   run <account|@pool> [-- args]        launch claude under an account
   exec [-- args]                       pin to the active account and exec claude (used by the shim)
   shim                                 print the shell function and PATH wrapper instructions

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -117,6 +118,10 @@ func cmdSetup(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
+	if err := e.checkAncestry(); err != nil {
+		e.errorf("error: %v; refusing to set up because this command might run inside a Claude Code session", err)
+		return 1
+	}
 	if len(procs) > 0 {
 		e.errorf("error: Claude Code processes are running (pinned ones too, they write ~/.claude paths):\n  %s", describe(procs))
 		e.errorf("Close every session, including the one running this command, then run setup from a plain terminal.")
@@ -128,6 +133,11 @@ func cmdSetup(e *Env, args []string) int {
 	claudeDir := filepath.Join(e.Home, ".claude")
 	stamp := e.Clock.Now().UTC().Format("20060102T150405Z")
 	backupName := ".ccma-backup-" + stamp
+	// a backup folder left by an earlier attempt that stopped before Adopt is reused
+	if old, _ := filepath.Glob(filepath.Join(claudeDir, ".ccma-backup-*")); len(old) > 0 {
+		sort.Strings(old)
+		backupName = filepath.Base(old[len(old)-1])
+	}
 	backupDir := filepath.Join(claudeDir, backupName)
 	type item struct{ src, rel string }
 	var items []item
@@ -164,22 +174,39 @@ func cmdSetup(e *Env, args []string) int {
 	from := filepath.Join(e.Home, ".claude") + "/"
 	to := acct + "/"
 	total := 0
+	var manual, symlinks []string
 	for _, f := range append(setupFiles(acct), filepath.Join(acct, ".claude.json")) {
-		real, err := filepath.EvalSymlinks(f)
+		res, err := rewriteFile(f, from, to)
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				e.errorf("warning: could not rewrite %s: %v (the backup is in %s)", f, err, filepath.Join(acct, backupName))
+			}
 			continue
 		}
-		n, err := rewriteFile(real, from, to)
-		if err != nil {
-			e.errorf("warning: could not rewrite %s: %v (the backup is in %s)", f, err, filepath.Join(acct, backupName))
+		for _, m := range res.Manual {
+			manual = append(manual, f+": "+m)
+		}
+		if res.Symlink {
+			symlinks = append(symlinks, f)
+			if res.N > 0 {
+				e.errorf("warning: %s is a symbolic link, not rewritten; it holds %d path(s) into ~/.claude/ to edit by hand", f, res.N)
+			} else {
+				e.errorf("warning: %s is a symbolic link, not rewritten (it holds no path into ~/.claude/)", f)
+			}
 			continue
 		}
-		if n > 0 {
-			e.printf("rewrote %d path(s) in %s", n, f)
-			total += n
+		if res.N > 0 {
+			e.printf("rewrote %d path(s) in %s", res.N, f)
+			total += res.N
 		}
 	}
 	e.printf("rewrote %d path(s) in total", total)
+	if len(manual) > 0 {
+		e.printf("these values use ~ or $HOME and need a manual edit (they follow the slot, not this account):")
+		for _, m := range manual {
+			e.printf("  %s", m)
+		}
+	}
 	// 5. links in accounts that point at ~/.claude/
 	e.fixLinks(name, acct, p.Bools["yes"])
 	// 7. what next
@@ -187,7 +214,11 @@ func cmdSetup(e *Env, args []string) int {
 	e.printf("next: run `ccma shim` to see how to make plain `claude` pin itself to the active account.")
 	e.printf("to undo (with no Claude Code process running): remove the links ~/.claude and ~/.claude.json,")
 	e.printf("then `mv %s ~/.claude` and `mv ~/.claude/.claude.json ~/.claude.json`.", acct)
-	e.printf("the rewritten files can be restored from %s", filepath.Join(acct, backupName))
+	e.printf("the original files are in %s (inside the adopted account, so after the move", filepath.Join(acct, backupName))
+	e.printf("they are in ~/.claude/%s): copy them back over the rewritten ones.", backupName)
+	e.printf("undo also needs: paths rewritten to %s/ in settings.json, plugins/*.json and .claude.json", acct)
+	e.printf("(restore those files from the backup) and any repointed links in other accounts (point")
+	e.printf("them back at ~/.claude/...). The backup folder can be deleted once you are sure.")
 	return 0
 }
 

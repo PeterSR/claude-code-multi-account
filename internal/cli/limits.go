@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"time"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
@@ -38,7 +40,39 @@ func (e *Env) storePayload(sessionID string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(dir, sessionID+".json"), data)
+	// no fsync: the payload is rewritten on every status line refresh and is only a cache
+	err := writeFileAtomicSync(filepath.Join(dir, sessionID+".json"), data, false)
+	e.cleanStatuslineDir(dir)
+	return err
+}
+
+// cleanStatuslineDir removes temporary files older than 10 minutes and payloads older than 7 days.
+// It is one directory listing, done at most once per run.
+func (e *Env) cleanStatuslineDir(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	now := e.Clock.Now()
+	for _, en := range ents {
+		name := en.Name()
+		var maxAge time.Duration
+		switch {
+		case strings.Contains(name, ".ccma-tmp-"):
+			maxAge = 10 * time.Minute
+		case strings.HasSuffix(name, ".json"):
+			maxAge = 7 * 24 * time.Hour
+		default:
+			continue
+		}
+		fi, err := en.Info()
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if now.Sub(fi.ModTime()) > maxAge {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
 }
 
 // loadPayload returns the stored payload of a session, nil when there is none.
@@ -89,12 +123,42 @@ func (e *Env) record(entries []ma.LimitEntry) {
 		e.errorf("ccma: cannot resolve the account: %v", err)
 		return
 	}
+	in := e.Inputs()
+	if in.LockWait > limitsLockWait || in.LockWait == 0 {
+		in.LockWait = limitsLockWait // a status line must not hang behind a held lock
+	}
+	var known []ma.LimitInfo
+	if r, err := ma.Limits(in, name); err == nil {
+		known = r.Limits
+	}
 	for _, en := range entries {
 		en.UpdatedBy = "ccma"
-		if _, err := ma.MarkLimited(e.Inputs(), name, en); err != nil {
+		if alreadyRecorded(known, en) {
+			continue
+		}
+		if _, err := ma.MarkLimited(in, name, en); err != nil {
 			e.errorf("ccma: cannot record limit for %s: %v", name, err)
 		}
 	}
+}
+
+// limitsLockWait bounds how long `limits` commands wait for the account lock.
+const limitsLockWait = 200 * time.Millisecond
+
+// alreadyRecorded reports whether the state file holds an entry with this window, model and until.
+func alreadyRecorded(known []ma.LimitInfo, en ma.LimitEntry) bool {
+	for _, k := range known {
+		if k.Window != en.Window {
+			continue
+		}
+		if (k.Model == nil) != (en.Model == nil) || (k.Model != nil && *k.Model != *en.Model) {
+			continue
+		}
+		if u, err := time.Parse(time.RFC3339, k.Until); err == nil && u.Equal(en.Until) {
+			return true
+		}
+	}
+	return false
 }
 
 func sessionOf(v any) string {
@@ -106,8 +170,16 @@ func sessionOf(v any) string {
 	return ""
 }
 
-// limitsStatusline never fails loudly: whatever goes wrong is noted on stderr and the exit code is 0.
-func limitsStatusline(e *Env, args []string) int {
+// limitsStatusline never fails loudly: the user's own command runs first and its output is
+// printed, then the limits are recorded. Whatever goes wrong, even a panic, is noted on stderr
+// and the exit code is 0.
+func limitsStatusline(e *Env, args []string) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			e.errorf("ccma: internal error: %v", r)
+			code = 0
+		}
+	}()
 	p, err := parseArgs(args, nil, nil)
 	if err != nil || len(p.Pos) != 0 {
 		e.errorf("usage: ccma limits statusline [-- cmd args]")
@@ -116,15 +188,6 @@ func limitsStatusline(e *Env, args []string) int {
 	stdin, err := io.ReadAll(e.Stdin)
 	if err != nil {
 		e.errorf("ccma: cannot read stdin: %v", err)
-	}
-	var payload any
-	if json.Unmarshal(stdin, &payload) == nil {
-		if sid := sessionOf(payload); sid != "" {
-			if err := e.storePayload(sid, stdin); err != nil {
-				e.errorf("ccma: cannot store the payload: %v", err)
-			}
-		}
-		e.record(ma.LimitFromStatusLine(payload, e.Clock.Now()))
 	}
 	if len(p.Rest) > 0 {
 		err := e.Run(RunSpec{
@@ -135,10 +198,25 @@ func limitsStatusline(e *Env, args []string) int {
 			e.errorf("ccma: status line command: %v", err)
 		}
 	}
+	var payload any
+	if json.Unmarshal(stdin, &payload) == nil {
+		if sid := sessionOf(payload); sid != "" {
+			if err := e.storePayload(sid, stdin); err != nil {
+				e.errorf("ccma: cannot store the payload: %v", err)
+			}
+		}
+		e.record(ma.LimitFromStatusLine(payload, e.Clock.Now()))
+	}
 	return 0
 }
 
-func limitsHook(e *Env) int {
+func limitsHook(e *Env) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			e.errorf("ccma: internal error: %v", r)
+			code = 0
+		}
+	}()
 	stdin, err := io.ReadAll(e.Stdin)
 	if err != nil {
 		e.errorf("ccma: cannot read stdin: %v", err)

@@ -74,7 +74,11 @@ func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg boo
 	if res.Resume.Cwd != nil {
 		cmd = "cd " + shellQuote(*res.Resume.Cwd) + " && " + cmd
 	}
-	e.printf("continue it with: ccma run %s -- %s", target, strings.Join(res.Resume.Args, " "))
+	run := "ccma run " + target + " -- " + strings.Join(res.Resume.Args, " ")
+	if res.Resume.Cwd != nil {
+		run = "cd " + shellQuote(*res.Resume.Cwd) + " && " + run
+	}
+	e.printf("continue it with: %s", run)
 	e.printf("or, once %s is active: %s", target, cmd)
 	return 0
 }

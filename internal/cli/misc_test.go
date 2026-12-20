@@ -242,6 +242,7 @@ func TestMoveSameOrg(t *testing.T) {
 		t.Fatalf("code %d: %s", code, f.errb.String())
 	}
 	contains(t, f.out.String(), "moved work:"+id+" to personal", "--resume "+id+" --allow-account-switch", "cd "+f.home+"/proj")
+	contains(t, f.out.String(), "continue it with: cd "+f.home+"/proj && ccma run personal -- --resume "+id)
 	if _, err := os.Stat(filepath.Join(f.home, ".claude-personal/projects", slugOf(filepath.Join(f.home, "proj")), id+".jsonl")); err != nil {
 		t.Fatal(err)
 	}

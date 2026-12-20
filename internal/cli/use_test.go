@@ -87,10 +87,10 @@ func TestUseInteractivePromptNo(t *testing.T) {
 	}
 }
 
-func TestUseYesAloneDoesNotStop(t *testing.T) {
+func TestUseHasNoYesFlag(t *testing.T) {
 	f := useFixture(t)
 	f.table.add(300, 1, "claude", map[string]string{})
-	if code := f.run("use", "personal", "--yes"); code != 1 || len(f.table.signals) != 0 {
+	if code := f.run("use", "personal", "--yes"); code != 2 || len(f.table.signals) != 0 {
 		t.Fatalf("code %d signals %v", code, f.table.signals)
 	}
 }

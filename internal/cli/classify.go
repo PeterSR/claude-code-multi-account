@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 
@@ -57,18 +58,35 @@ func classify(home string, vars map[string]string) (Class, string) {
 	return Pinned, ""
 }
 
-// ScanClaude lists the Claude Code processes of the user, classified, with ancestors of this
-// process marked. This process itself is never listed.
-func (e *Env) ScanClaude() ([]CProc, error) {
-	all, err := e.Procs.List()
-	if err != nil {
-		return nil, err
+// ancestors walks the parent chain of this process up to pid 1. With a table that can read any
+// process (proc.Parenter) it uses unfiltered stat reads and returns an error when the chain
+// cannot be followed to pid 1. Other tables (fakes) use the listed processes and never fail.
+func (e *Env) ancestors(all []proc.Proc) (map[int]bool, error) {
+	anc := map[int]bool{}
+	if pr, ok := e.Procs.(proc.Parenter); ok {
+		pid := e.Pid
+		for steps := 0; ; steps++ {
+			if pid == 1 {
+				return anc, nil
+			}
+			if steps >= 4096 {
+				return anc, fmt.Errorf("parent chain of %d is too long", e.Pid)
+			}
+			pp, err := pr.Parent(pid)
+			if err != nil {
+				return anc, fmt.Errorf("cannot follow the parent chain of %d to pid 1: %w", e.Pid, err)
+			}
+			if pp <= 0 || anc[pp] {
+				return anc, fmt.Errorf("parent chain of %d ends at %d, not at pid 1", e.Pid, pid)
+			}
+			anc[pp] = true
+			pid = pp
+		}
 	}
 	parent := map[int]int{}
 	for _, p := range all {
 		parent[p.PID] = p.PPID
 	}
-	anc := map[int]bool{}
 	for pid, steps := e.Pid, 0; steps < 4096; steps++ {
 		pp, ok := parent[pid]
 		if !ok || pp <= 0 || anc[pp] {
@@ -77,6 +95,28 @@ func (e *Env) ScanClaude() ([]CProc, error) {
 		anc[pp] = true
 		pid = pp
 	}
+	return anc, nil
+}
+
+// checkAncestry returns an error when the ancestors of this process cannot all be examined; use
+// and setup refuse then, since they could not tell whether they run inside a Claude Code session.
+func (e *Env) checkAncestry() error {
+	all, err := e.Procs.List()
+	if err != nil {
+		return err
+	}
+	_, err = e.ancestors(all)
+	return err
+}
+
+// ScanClaude lists the Claude Code processes of the user, classified, with ancestors of this
+// process marked. This process itself is never listed.
+func (e *Env) ScanClaude() ([]CProc, error) {
+	all, err := e.Procs.List()
+	if err != nil {
+		return nil, err
+	}
+	anc, _ := e.ancestors(all)
 	var out []CProc
 	for _, p := range all {
 		if p.PID == e.Pid || !proc.IsClaude(p) {

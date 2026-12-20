@@ -20,8 +20,10 @@ account, and a token refresh would write one login into the other account's `.cr
   does not affect it. With the shim installed, only launches that bypass it (IDE, desktop app,
   tools that start `claude` by absolute path) follow the slot.
 - **Finding blockers.** A process is a Claude Code process when its `argv[0]` base name is
-  `claude`, or its `/proc/<pid>/exe` lies under a `claude/versions/` directory, or its command
-  line contains `@anthropic-ai/claude-code`. Only the user's own processes are considered. It
+  `claude`, or its `/proc/<pid>/exe` lies under a `claude/versions/` directory, or it is a `node`
+  (or `node<digits>`) process with an argument that ends in `cli.js` or `cli.mjs` and contains
+  `@anthropic-ai/claude-code`. Any other mention of that string (an editor, grep, a shell) does not
+  count. Only the user's own processes are considered. It
   follows the slot (a blocker) when `/proc/<pid>/environ` has `CLAUDE_CONFIG_DIR` unset, empty, or
   lexically equal to `~/.claude`, or has `CLAUDE_SECURESTORAGE_CONFIG_DIR` defined as empty or
   `~/.claude`. Every other Claude Code process is pinned; their pids are passed to the library's
@@ -29,9 +31,13 @@ account, and a token refresh would write one login into the other account's `.cr
   sessions that really follow the slot. A process whose environ cannot be read is a blocker.
 - **Never kill yourself.** `use` and `setup` walk their own parent chain. If an ancestor is a
   blocker they refuse (switching would pull the rug from under the session running `ccma`), and
-  they never signal an ancestor.
+  they never signal an ancestor. The chain is walked through unfiltered `/proc/<pid>/stat` reads, not
+  the user-filtered process table; if it cannot be followed to pid 1 (a read error), `use` and
+  `setup` refuse.
 - **Stopping.** Blockers are stopped only with `--stop` (or after a yes at a prompt): SIGTERM, wait
-  up to 30 s, rescan. Never SIGKILL. A respawned blocker makes `use` refuse.
+  up to 30 s, rescan. Never SIGKILL. A respawned blocker makes `use` refuse. The rescan after the stop happens outside the library's
+  lock; the library's own live-session check under the lock (B3, inside `Activate`) is the final
+  guard against a session that starts in between.
 - **Migration is a user step.** `setup` refuses while any Claude Code process of the user runs,
   pinned or not, because every process writes the hard-coded `~/.claude` paths (spec A1) and a
   write in the moment between moving `~/.claude` and creating the link would recreate a real
@@ -45,13 +51,13 @@ account, and a token refresh would write one login into the other account's `.cr
 |---|---|
 | `ccma setup <name>` | Once: adopt the current `~/.claude` as `~/.claude-<name>` and create the slot. See below. |
 | `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; blockers. |
-| `ccma use <account> [--stop] [--yes]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
+| `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run <account|@pool> [-- args]` | Launch `claude` under an account (pool: first available, spec B6) with the spec's launch env (B1). |
 | `ccma exec [-- args]` | What the shim calls: pin to the active account and exec `claude`. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
 | `ccma shim` | Print the shell function (`claude() { command ccma exec -- "$@"; }`) for bash, zsh and fish, and how to install a `claude` wrapper earlier in `PATH` for tools that do not read shell functions. The wrapper must not replace the real binary. |
 | `ccma find <id>` | Spec B4 `LocateSession` across all accounts. |
 | `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
-| `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `FlowPlan` then `Flow`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints `cd <cwd> && claude --resume <id> [--allow-account-switch]`. |
+| `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `FlowPlan` then `Flow`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
 | `ccma limits statusline [-- cmd args]` | Status line wrapper: stores the payload (spec B5 path), records limits for the session's account, then runs the user's own status line command with the same stdin and prints its output. |
 | `ccma limits hook` | `StopFailure` hook: records a limit from the stored payload. |
 
@@ -62,12 +68,16 @@ account, and a token refresh would write one login into the other account's `.cr
 2. Report pre-0.3 spec names found (`~/.claude-account`, `.multi-account.json` in accounts,
    `CLAUDE_MULTI_ACCOUNT` in the environment), since the libraries ignore them now.
 3. Back up `~/.claude/plugins/*.json`, `~/.claude/settings.json` and `~/.claude.json` into
-   `~/.claude/.ccma-backup-<timestamp>/`.
+   `~/.claude/.ccma-backup-<timestamp>/`. A backup folder left by an earlier attempt that stopped
+   before Adopt is reused.
 4. Spec B7 `Adopt(name)`. A refusal here leaves nothing changed but the backup.
-5. In the adopted account's copies of those files, rewrite every JSON string value (never a key)
-   that starts with `<home>/.claude/` to start with `<home>/.claude-<name>/`. The rewrite is
-   lexical, so formatting, key order and numbers stay byte for byte, and a file without a match is
-   not written. Plugin caches and marketplaces hold absolute paths that would otherwise read
+5. In the adopted account's copies of those files, rewrite every occurrence of `<home>/.claude/` (with the slash, so `<home>/.claude-other/` is left
+   alone) anywhere inside every JSON string value (never a key) to `<home>/.claude-<name>/`. That
+   covers hook and `statusLine` commands in settings.json too. Values containing `~/.claude/`,
+   `$HOME/.claude/` or `${HOME}/.claude/` are not rewritten and are listed as needing a manual
+   edit. The rewrite is lexical, so formatting, key order and numbers stay byte for byte, and a
+   file without a match is not written. A file that is itself a symbolic link is never written
+   through; it is reported. Plugin caches and marketplaces hold absolute paths that would otherwise read
    through the link into another account.
 6. Find symbolic links in every account, the adopted one included (top level, `skills/`,
    `agents/`, `commands/`), whose target starts with `<home>/.claude/`, and repoint them to
@@ -80,7 +90,16 @@ Other behaviour fixed during implementation:
 - `exec` and `run` apply the spec library's whole launch env delta (B1), which also unsets
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`; that variable alone would make a process follow the slot's
   login.
-- On `use`, `--yes` never authorises stopping processes; only `--stop` or an interactive yes does.
+- `use` has no `--yes`: stopping processes needs `--stop` or an interactive yes, and there is no other question.
+- Shim loops: `exec` sets `CCMA_EXEC=1` in the child's environment. A wrapper is recognised by
+  `ccma exec` text or the absolute path of this executable in its first 64 KiB. When `exec` itself
+  starts with `CCMA_EXEC=1`, it is strict: only a binary (or a node script) that does not mention
+  `ccma` and `exec` is accepted, otherwise it exits 127 with a message instead of looping.
+- `limits statusline` runs the user's command first and prints its output, then stores the payload
+  (no fsync) and records limits with a 200 ms lock wait, skipping an entry that is already there
+  (same window, model, until). Everything is under a recover and the exit code is always 0; if the
+  environment cannot be set up, the command still runs unwrapped. Stale `.ccma-tmp-*` files
+  (10 minutes) and payloads (7 days) in the statusline directory are removed on each store.
 - `limits` commands record a limit for `default` on the slot account when the slot is managed.
 
 ## Code layout

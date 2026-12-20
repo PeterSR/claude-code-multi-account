@@ -11,7 +11,7 @@ import (
 func TestRewriteJSONPrefix(t *testing.T) {
 	in := `{ "b": "/h/.claude/plugins/x",  "/h/.claude/key": "/h/.claude/y",
  "n": 1.50, "list": ["/h/.claude/a", "/h/.claude", "/other/.claude/z", "/h/.claude/q\"<&>"], "e": "é"}`
-	out, n, err := rewriteJSONPrefix([]byte(in), "/h/.claude/", "/h/.claude-w/")
+	out, n, _, err := rewriteJSONPrefix([]byte(in), "/h/.claude/", "/h/.claude-w/")
 	must(t, err)
 	if n != 4 {
 		t.Fatalf("n=%d\n%s", n, out)
@@ -24,7 +24,7 @@ func TestRewriteJSONPrefix(t *testing.T) {
 	if !json.Valid(out) {
 		t.Fatal("output invalid")
 	}
-	if _, _, err := rewriteJSONPrefix([]byte(`{bad`), "a", "b"); err == nil {
+	if _, _, _, err := rewriteJSONPrefix([]byte(`{bad`), "a", "b"); err == nil {
 		t.Fatal("invalid JSON must error")
 	}
 }

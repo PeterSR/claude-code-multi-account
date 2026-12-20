@@ -25,9 +25,9 @@ func describe(ps []CProc) string {
 }
 
 func cmdUse(e *Env, args []string) int {
-	p, err := parseArgs(args, []string{"stop", "yes"}, nil)
+	p, err := parseArgs(args, []string{"stop"}, nil)
 	if err != nil || len(p.Pos) != 1 {
-		e.errorf("usage: ccma use <account> [--stop] [--yes]")
+		e.errorf("usage: ccma use <account> [--stop]")
 		return 2
 	}
 	target := p.Pos[0]
@@ -55,6 +55,10 @@ func cmdUse(e *Env, args []string) int {
 	procs, err := e.ScanClaude()
 	if err != nil {
 		return e.fail(fmt.Errorf("cannot scan processes: %w", err))
+	}
+	if err := e.checkAncestry(); err != nil {
+		e.errorf("error: %v; refusing to switch because this command might run inside a Claude Code session", err)
+		return 1
 	}
 	if anc := ancestorBlockers(procs); len(anc) > 0 {
 		e.errorf("error: this command runs inside a Claude Code session that follows the slot:\n  %s", describe(anc))

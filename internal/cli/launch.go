@@ -3,16 +3,26 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
+// scanLimit is how much of a candidate file is read to recognise a wrapper.
+const scanLimit = 64 << 10
+
+var execInvocationRe = regexp.MustCompile(`ccma["']?\s+exec`)
+
 // findClaude locates the real claude on PATH, skipping this binary, anything that resolves to it,
-// anything named ccma and any ccma shim script.
+// anything named ccma and any ccma wrapper script. When CCMA_EXEC=1 is already set (this process
+// was started by an earlier ccma exec) it is strict: only a real Claude Code binary qualifies, so
+// a wrapper that this check cannot recognise cannot start a loop.
 func (e *Env) findClaude() (string, error) {
+	strict := e.Vars["CCMA_EXEC"] == "1"
 	self := e.Executable
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
@@ -33,28 +43,58 @@ func (e *Env) findClaude() (string, error) {
 		if self != "" && real == self {
 			continue
 		}
-		if filepath.Base(real) == "ccma" || isShim(cand) {
+		if filepath.Base(real) == "ccma" || e.isWrapper(cand, strict) {
 			continue
 		}
 		return cand, nil
 	}
+	if strict {
+		return "", errors.New("no real claude found on PATH (CCMA_EXEC=1: wrappers that call ccma are skipped)")
+	}
 	return "", errors.New("no claude found on PATH")
 }
 
-// isShim reports whether the file is a small text script calling `ccma exec`.
-func isShim(path string) bool {
+// isWrapper reports whether the file is a script that calls ccma. In strict mode it also rejects
+// every text file that is not a node script, since only a real Claude Code binary may be run.
+func (e *Env) isWrapper(path string, strict bool) bool {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return true
 	}
 	defer f.Close()
-	buf := make([]byte, 1024)
-	n, _ := f.Read(buf)
+	buf := make([]byte, scanLimit)
+	n, _ := io.ReadFull(f, buf)
 	buf = buf[:n]
 	if bytes.HasPrefix(buf, []byte("\x7fELF")) || bytes.IndexByte(buf, 0) >= 0 {
-		return false
+		return false // a binary
 	}
-	return bytes.Contains(buf, []byte("ccma exec"))
+	if bytes.Contains(buf, []byte("ccma")) && bytes.Contains(buf, []byte("exec")) && strict {
+		return true
+	}
+	if execInvocationRe.Match(buf) {
+		return true
+	}
+	for _, x := range []string{e.Executable, resolved(e.Executable)} {
+		if x != "" && bytes.Contains(buf, []byte(x)) {
+			return true
+		}
+	}
+	if strict {
+		// a text file passes only as a node script (the npm install of Claude Code)
+		line, _, _ := bytes.Cut(buf, []byte("\n"))
+		return !(bytes.HasPrefix(line, []byte("#!")) && bytes.Contains(line, []byte("node")))
+	}
+	return false
+}
+
+func resolved(p string) string {
+	if p == "" {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return ""
 }
 
 func (e *Env) execClaude(set map[string]string, unset []string, args []string) int {
@@ -63,8 +103,12 @@ func (e *Env) execClaude(set map[string]string, unset []string, args []string) i
 		e.errorf("error: %v", err)
 		return 127
 	}
+	child := map[string]string{"CCMA_EXEC": "1"}
+	for k, v := range set {
+		child[k] = v
+	}
 	argv := append([]string{"claude"}, args...)
-	err = e.Exec(path, argv, environ(e.Vars, set, unset))
+	err = e.Exec(path, argv, environ(e.Vars, child, unset))
 	e.errorf("error: exec %s: %v", path, err)
 	return 127
 }

@@ -107,3 +107,36 @@ func TestLinuxFixture(t *testing.T) {
 		t.Fatal("uid filter must drop foreign processes")
 	}
 }
+
+func TestIsClaudeNodeCLI(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"node", "/x/node_modules/@anthropic-ai/claude-code/cli.js"}, true},
+		{[]string{"/usr/bin/node22", "--flag", "/x/@anthropic-ai/claude-code/cli.mjs", "-p"}, true},
+		{[]string{"vim", "/x/@anthropic-ai/claude-code/cli.js"}, false},
+		{[]string{"grep", "@anthropic-ai/claude-code"}, false},
+		{[]string{"nodemon", "/x/@anthropic-ai/claude-code/cli.js"}, false},
+		{[]string{"node", "/x/@anthropic-ai/claude-code/readme.md"}, false},
+		{[]string{"node", "/x/other/cli.js"}, false},
+	}
+	for i, c := range cases {
+		if got := IsClaude(Proc{Argv: c.argv}); got != c.want {
+			t.Errorf("case %d %v: got %v", i, c.argv, got)
+		}
+	}
+}
+
+func TestLinuxParentUnfiltered(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "7"), 0o755)
+	os.WriteFile(filepath.Join(root, "7", "stat"), []byte("7 (x y) S 3 1"), 0o644)
+	l := &Linux{Root: root, UID: os.Getuid() + 1} // would filter 7 out of List
+	if pp, err := l.Parent(7); err != nil || pp != 3 {
+		t.Fatalf("%d %v", pp, err)
+	}
+	if _, err := l.Parent(8); err == nil {
+		t.Fatal("missing pid must error")
+	}
+}
