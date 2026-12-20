@@ -1,0 +1,93 @@
+# ccma: design
+
+`ccma` is a switcher for Claude Code accounts stored by the claude-code-multi-account spec
+(github.com/PeterSR/claude-code-multi-account-spec). Real accounts live in `~/.claude-<name>`, and
+`~/.claude` plus `~/.claude.json` are links to the active one (spec B7, the slot), so plain
+`claude`, IDE extensions, the desktop app and anything else that assumes `~/.claude` follow a
+switch. A launcher sits beside it for running another account side by side. Linux only for now
+(on macOS the login is a keychain item that does not follow the link; Windows B7 has not been run).
+
+The working name `ccma` is provisional; the repository and Go module keep the full name.
+
+## Safety model
+
+Claude Code takes `~/.claude` as a plain path and never resolves the link. A session started
+through the slot therefore follows a switch mid-conversation: its transcript continues in the other
+account, and a token refresh would write one login into the other account's `.credentials.json`.
+
+- **Pinned launches.** `ccma exec` (used by the shim) resolves the slot once and execs the real
+  `claude` with `CLAUDE_CONFIG_DIR=~/.claude-<active>`. Such a process is pinned: a later switch
+  does not affect it. With the shim installed, only launches that bypass it (IDE, desktop app,
+  tools that start `claude` by absolute path) follow the slot.
+- **Finding blockers.** A process is a Claude Code process when its `argv[0]` base name is
+  `claude`, or its `/proc/<pid>/exe` lies under a `claude/versions/` directory, or its command
+  line contains `@anthropic-ai/claude-code`. Only the user's own processes are considered. It
+  follows the slot (a blocker) when `/proc/<pid>/environ` has `CLAUDE_CONFIG_DIR` unset, empty, or
+  lexically equal to `~/.claude`, or has `CLAUDE_SECURESTORAGE_CONFIG_DIR` defined as empty or
+  `~/.claude`. Every other Claude Code process is pinned; their pids are passed to the library's
+  `Activate`/`Adopt` as `exemptPids`, so the library's own session check (B3) only stops on
+  sessions that really follow the slot. A process whose environ cannot be read is a blocker.
+- **Never kill yourself.** `use` and `setup` walk their own parent chain. If an ancestor is a
+  blocker they refuse (switching would pull the rug from under the session running `ccma`), and
+  they never signal an ancestor.
+- **Stopping.** Blockers are stopped only with `--stop` (or after a yes at a prompt): SIGTERM, wait
+  up to 30 s, rescan. Never SIGKILL. A respawned blocker makes `use` refuse.
+- **Migration is a user step.** `setup` refuses while any Claude Code process of the user runs,
+  pinned or not, because every process writes the hard-coded `~/.claude` paths (spec A1) and a
+  write in the moment between moving `~/.claude` and creating the link would recreate a real
+  directory.
+- **Tests never touch the real home.** Every command reads `HOME`; tests use a temporary home and a
+  fake process table.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ccma setup <name>` | Once: adopt the current `~/.claude` as `~/.claude-<name>` and create the slot. See below. |
+| `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; blockers. |
+| `ccma use <account> [--stop] [--yes]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
+| `ccma run <account|@pool> [-- args]` | Launch `claude` under an account (pool: first available, spec B6) with the spec's launch env (B1). |
+| `ccma exec [-- args]` | What the shim calls: pin to the active account and exec `claude`. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
+| `ccma shim` | Print the shell function (`claude() { command ccma exec -- "$@"; }`) for bash, zsh and fish, and how to install a `claude` wrapper earlier in `PATH` for tools that do not read shell functions. The wrapper must not replace the real binary. |
+| `ccma find <id>` | Spec B4 `LocateSession` across all accounts. |
+| `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
+| `ccma move <account:id> <account> [--yes]` | Spec B8 `FlowPlan` then `Flow`. Asks before a hop whose `crossesOrg` is not `false` (another organization's admins may read the history). Prints `cd <cwd> && claude --resume <id> [--allow-account-switch]`. |
+| `ccma limits statusline [-- cmd args]` | Status line wrapper: stores the payload (spec B5 path), records limits for the session's account, then runs the user's own status line command with the same stdin and prints its output. |
+| `ccma limits hook` | `StopFailure` hook: records a limit from the stored payload. |
+
+### setup
+
+1. Refuse unless Linux, the slot is `unmanaged`, `~/.claude-<name>` does not exist, and no Claude
+   Code process of the user runs.
+2. Report pre-0.3 spec names found (`~/.claude-account`, `.multi-account.json` in accounts,
+   `CLAUDE_MULTI_ACCOUNT` in the environment), since the libraries ignore them now.
+3. Back up `~/.claude/plugins/*.json`, `~/.claude/settings.json` and `~/.claude.json` into
+   `~/.claude/.ccma-backup-<timestamp>/`.
+4. Spec B7 `Adopt(name)`. A refusal here leaves nothing changed but the backup.
+5. In the adopted account's copies of those files, rewrite every JSON string value (never a key)
+   that starts with `<home>/.claude/` to start with `<home>/.claude-<name>/`. The rewrite is
+   lexical, so formatting, key order and numbers stay byte for byte, and a file without a match is
+   not written. Plugin caches and marketplaces hold absolute paths that would otherwise read
+   through the link into another account.
+6. Find symbolic links in every account, the adopted one included (top level, `skills/`,
+   `agents/`, `commands/`), whose target starts with `<home>/.claude/`, and repoint them to
+   `<home>/.claude-<name>/` after a yes (`--yes` or an interactive answer); without one they are
+   only listed.
+7. Print how to install the shim and how to undo (the steps are printed; there is no `unsetup`).
+
+Other behaviour fixed during implementation:
+
+- `exec` and `run` apply the spec library's whole launch env delta (B1), which also unsets
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR`; that variable alone would make a process follow the slot's
+  login.
+- On `use`, `--yes` never authorises stopping processes; only `--stop` or an interactive yes does.
+- `limits` commands record a limit for `default` on the slot account when the slot is managed.
+
+## Code layout
+
+- Go module `github.com/PeterSR/claude-code-multi-account`, `cmd/ccma`, packages `internal/proc`
+  (process table: interface plus `/proc` implementation), `internal/cli` (commands, taking an
+  environment struct with home, env, stdin/stdout, process table and clock so tests can fake all of
+  it).
+- Depends on the spec's Go library through a `replace` directive until the spec is tagged.
+- Standard library only besides the spec library.

@@ -1,0 +1,139 @@
+// Package cli implements the ccma commands. Everything it touches comes in through [Env], so tests
+// can run every command against a temporary home and a fake process table.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"syscall"
+	"time"
+
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
+
+	"github.com/PeterSR/claude-code-multi-account/internal/proc"
+)
+
+// RunSpec describes a child process started by `limits statusline`.
+type RunSpec struct {
+	Path   string
+	Args   []string // without argv[0]
+	Env    []string
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// Mover performs `ccma move` (spec B8). It is wired in main.go once the library offers B8.
+type Mover interface {
+	Move(e *Env, ref ma.SessionRef, target string, yes bool) int
+}
+
+// Env is the whole outside world of the commands.
+type Env struct {
+	Home     string
+	Cwd      string
+	Platform string
+	// Vars is the environment of this process.
+	Vars   map[string]string
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	// Interactive says whether prompts may be asked of a person.
+	Interactive bool
+
+	Procs    proc.Table
+	LibProcs ma.ProcessTable
+	FS       ma.FS
+	Clock    ma.Clock
+	Sleep    func(time.Duration)
+	// Signal sends a signal. Tests record instead of sending.
+	Signal func(pid int, sig syscall.Signal) error
+	// Exec replaces the process. It returns only on failure.
+	Exec func(path string, argv, env []string) error
+	// Run runs a child process to completion.
+	Run func(RunSpec) error
+	// Pid is the pid of this process and Executable the path of this binary.
+	Pid        int
+	Executable string
+
+	Mover Mover
+
+	// StopTimeout and StopPoll bound the wait after SIGTERM (defaults 30 s and 500 ms).
+	StopTimeout time.Duration
+	StopPoll    time.Duration
+}
+
+// Inputs builds the library inputs.
+func (e *Env) Inputs() ma.Inputs {
+	return ma.Inputs{
+		Env: e.Vars, Cwd: e.Cwd, Home: e.Home, Platform: e.Platform,
+		FS: e.FS, Clock: e.Clock, Processes: e.LibProcs, LockWait: 2 * time.Second,
+	}
+}
+
+func (e *Env) printf(format string, a ...any) { fmt.Fprintf(e.Stdout, format+"\n", a...) }
+func (e *Env) errorf(format string, a ...any) { fmt.Fprintf(e.Stderr, format+"\n", a...) }
+
+// fail prints an error and returns exit code 1.
+func (e *Env) fail(err error) int {
+	if le, ok := err.(*ma.Error); ok && le.Code != "" {
+		e.errorf("error: %s (%s)", le.Message, le.Code)
+	} else {
+		e.errorf("error: %v", err)
+	}
+	return 1
+}
+
+// environ returns the process environment as KEY=VALUE, sorted, after applying set and unset.
+func environ(vars map[string]string, set map[string]string, unset []string) []string {
+	m := map[string]string{}
+	for k, v := range vars {
+		m[k] = v
+	}
+	for _, k := range unset {
+		delete(m, k)
+	}
+	for k, v := range set {
+		m[k] = v
+	}
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// confirm asks a yes or no question. yes answers it without asking; a non-interactive session
+// answers no.
+func (e *Env) confirm(question string, yes bool) bool {
+	if yes {
+		return true
+	}
+	if !e.Interactive {
+		return false
+	}
+	fmt.Fprintf(e.Stdout, "%s [y/N] ", question)
+	line := readLine(e.Stdin)
+	return line == "y" || line == "Y" || line == "yes"
+}
+
+// readLine reads one line byte by byte so no input is consumed past it.
+func readLine(r io.Reader) string {
+	var buf []byte
+	b := make([]byte, 1)
+	for {
+		n, err := r.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				break
+			}
+			buf = append(buf, b[0])
+		}
+		if err != nil {
+			break
+		}
+	}
+	return string(buf)
+}
