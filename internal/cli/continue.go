@@ -39,7 +39,7 @@ func (e *Env) supervise(l launch) int {
 			e.errorf("error: %v", err)
 			return 127
 		}
-		wasLimited := !e.limitedUntil(l.account).IsZero()
+		before, _ := ma.Limits(e.Inputs(), l.account)
 		start := e.Clock.Now()
 		watch := e.watchSession(l.account)
 		code, signaled, err := e.Spawn(SpawnSpec{Path: path, Argv: argv, Env: environ, Dir: l.dir}, watch.start)
@@ -51,18 +51,25 @@ func (e *Env) supervise(l launch) int {
 		if signaled || hop >= maxHops {
 			return code // stopped from outside: never start another one
 		}
-		e.recordFromUsage(l.account)
-		until := e.limitedUntil(l.account)
-		if until.IsZero() || wasLimited {
-			return code // not limited, or the user already chose to run it while limited
+		if len(env.OverriddenBy) > 0 {
+			return code // it did not run on the account's login, so that login's limits say nothing
 		}
+		e.recordFromUsage(l.account)
 		if id == "" {
 			id = e.sessionSince(l.account, start)
 		}
 		if id == "" {
 			return code
 		}
-		next, ok := e.offer(l, id, until)
+		model := e.sessionModel(l.account, id)
+		if model == "" {
+			model = e.launchModel(l.account, l.args)
+		}
+		until := e.limitedUntil(l.account, model)
+		if until.IsZero() || (before != nil && limitedBy(before.Limits, model, start)) {
+			return code // not limited, or the user already chose to run it while limited
+		}
+		next, ok := e.offer(l, id, model, until)
 		if !ok {
 			return code
 		}
@@ -70,10 +77,20 @@ func (e *Env) supervise(l launch) int {
 	}
 }
 
+// limitedBy reports whether one of the limits holds the model back at now.
+func limitedBy(limits []ma.LimitInfo, model string, now time.Time) bool {
+	for _, l := range limits {
+		if u, ok := ma.ParseInstant(l.Until); ok && u.After(now) && (l.Model == nil || keyCovers(*l.Model, model)) {
+			return true
+		}
+	}
+	return false
+}
+
 // offer asks whether to continue the session on the next account and moves it there.
-func (e *Env) offer(l launch, id string, until time.Time) (*launch, bool) {
+func (e *Env) offer(l launch, id, model string, until time.Time) (*launch, bool) {
 	e.errorf("%s is limited until %s.", l.account, e.when(until))
-	next, err := e.next(l.from, l.account)
+	next, err := e.next(l.from, l.account, model)
 	if err != nil {
 		e.fail(err)
 		return nil, false
@@ -129,7 +146,7 @@ func cmdContinue(e *Env, args []string) int {
 	var target string
 	if len(p.Pos) == 1 {
 		target = p.Pos[0]
-	} else if target, err = e.next(c, from); err != nil {
+	} else if target, err = e.next(c, from, e.sessionModel(from, id)); err != nil {
 		return e.fail(err)
 	}
 	if target == "" {

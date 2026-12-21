@@ -85,8 +85,8 @@ func TestLimitsSetAndClear(t *testing.T) {
 	if code := f.run("limits", "set", "work", "--until", "2d"); code != 0 {
 		t.Fatal(f.errb.String())
 	}
-	if f.e.limitedUntil("work") != epoch.AddDate(0, 0, 2) {
-		t.Fatal(f.e.limitedUntil("work"))
+	if f.e.limitedUntil("work", "") != epoch.AddDate(0, 0, 2) {
+		t.Fatal(f.e.limitedUntil("work", ""))
 	}
 	for _, bad := range []string{"soon", "-5h", "2020-01-01T00:00:00Z"} {
 		if code := f.run("limits", "set", "work", "--until="+bad); code != 2 {
@@ -95,7 +95,7 @@ func TestLimitsSetAndClear(t *testing.T) {
 	}
 	f.run("limits", "clear", "work")
 	contains(t, f.out.String(), "cleared 1 limit(s) of work")
-	if !f.e.limitedUntil("work").IsZero() {
+	if !f.e.limitedUntil("work", "").IsZero() {
 		t.Fatal("still limited")
 	}
 }
@@ -186,8 +186,8 @@ func TestRunRecordsLimitFromCachedUsage(t *testing.T) {
 		return 0, false
 	})
 	f.run("run", "work")
-	if len(*runs) != 2 || f.e.limitedUntil("work") != epoch.Add(2*time.Hour) {
-		t.Fatalf("runs %d, until %v: %s", len(*runs), f.e.limitedUntil("work"), f.errb.String())
+	if len(*runs) != 2 || f.e.limitedUntil("work", "") != epoch.Add(2*time.Hour) {
+		t.Fatalf("runs %d, until %v: %s", len(*runs), f.e.limitedUntil("work", ""), f.errb.String())
 	}
 }
 

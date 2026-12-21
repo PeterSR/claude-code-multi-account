@@ -17,6 +17,7 @@ type choice struct {
 	bound      bool     // a claim, a marker or the environment decided, not the active account
 	candidates []string // the ordered list of the binding
 	pool       string
+	model      string // the model claude will use, as far as it is known
 	warning    string
 }
 
@@ -28,8 +29,9 @@ func (e *Env) resolveOptions() ma.ResolveOptions {
 
 // choose applies the spec's addressing (A4) to the current directory: environment, claims and
 // markers, then the active account. Among several candidates the first available one is taken. When
-// all are limited the first is used with a warning: a limit is advice, not a refusal.
-func (e *Env) choose() (*choice, error) {
+// all are limited the first is used with a warning: a limit is advice, not a refusal. args are those
+// for claude, which can name the model.
+func (e *Env) choose(args []string) (*choice, error) {
 	in, now := e.Inputs(), e.Clock.Now()
 	res, err := ma.Resolve(in, e.resolveOptions())
 	if err != nil {
@@ -41,7 +43,7 @@ func (e *Env) choose() (*choice, error) {
 	switch {
 	case res.Pool != nil:
 		c.pool = *res.Pool
-		return e.choosePool(c)
+		return e.choosePool(c, args)
 	case res.Account == nil:
 		return c, nil
 	default:
@@ -49,11 +51,12 @@ func (e *Env) choose() (*choice, error) {
 		if res.AliasOf != nil {
 			first = *res.AliasOf // the slot account, by its real name, so the launch is pinned
 		}
+		c.model = e.launchModel(first, args)
 		if len(res.Candidates) < 2 {
 			c.name = first
 			return c, nil
 		}
-		pick, err = ma.PickFrom(in, res.Candidates, now, "")
+		pick, err = ma.PickFrom(in, res.Candidates, now, e.modelKey(c.model))
 	}
 	if err != nil {
 		return nil, err
@@ -64,27 +67,28 @@ func (e *Env) choose() (*choice, error) {
 	}
 	c.name = *pick.Account
 	if c.name != *res.Account {
-		c.why += "; " + *res.Account + " is " + e.availability(*res.Account)
+		c.why += "; " + *res.Account + " is " + e.availability(*res.Account, c.model)
 	}
 	return c, nil
 }
 
-func (e *Env) choosePool(c *choice) (*choice, error) {
+func (e *Env) choosePool(c *choice, args []string) (*choice, error) {
 	in := e.Inputs()
-	pick, err := ma.Pick(in, c.pool, e.Clock.Now(), "")
-	if err != nil {
-		return nil, err
-	}
-	if pick.Account != nil {
-		c.name = *pick.Account
-		return c, nil
-	}
 	m, err := ma.PoolMembers(in, c.pool)
 	if err != nil {
 		return nil, err
 	}
 	if len(m.Members) == 0 {
 		return nil, fmt.Errorf("no account is in pool %q", c.pool)
+	}
+	c.model = e.launchModel(m.Members[0], args)
+	pick, err := ma.Pick(in, c.pool, e.Clock.Now(), e.modelKey(c.model))
+	if err != nil {
+		return nil, err
+	}
+	if pick.Account != nil {
+		c.name = *pick.Account
+		return c, nil
 	}
 	c.name = m.Members[0]
 	c.warning = fmt.Sprintf("every account of pool %s is limited; using %s", c.pool, c.name)
@@ -106,9 +110,9 @@ func describeSource(r *ma.Resolution) string {
 	return "active account, this directory has no account of its own"
 }
 
-// limitedUntil is when the account is next available, zero when it is now.
-func (e *Env) limitedUntil(name string) time.Time {
-	r, err := ma.AvailableAt(e.Inputs(), name, e.Clock.Now(), "")
+// limitedUntil is when the account is next available for a model, zero when it is now.
+func (e *Env) limitedUntil(name, model string) time.Time {
+	r, err := ma.AvailableAt(e.Inputs(), name, e.Clock.Now(), e.modelKey(model))
 	if err != nil || r.AvailableAt == nil {
 		return time.Time{}
 	}
@@ -116,7 +120,7 @@ func (e *Env) limitedUntil(name string) time.Time {
 	return t
 }
 
-func (e *Env) availability(name string) string {
+func (e *Env) availability(name, model string) string {
 	if _, err := ma.AvailableAt(e.Inputs(), name, e.Clock.Now(), ""); err != nil {
 		var me *ma.Error
 		if errors.As(err, &me) {
@@ -124,7 +128,7 @@ func (e *Env) availability(name string) string {
 		}
 		return "unusable"
 	}
-	if t := e.limitedUntil(name); !t.IsZero() {
+	if t := e.limitedUntil(name, model); !t.IsZero() {
 		return "limited until " + e.when(t)
 	}
 	return "available"
@@ -143,16 +147,16 @@ func (e *Env) when(t time.Time) string {
 }
 
 // next picks the account to continue on after current: the directory's list or pool when current
-// is part of it, else every other logged-in account. Empty when there is none.
-func (e *Env) next(c *choice, current string) (string, error) {
-	in, now := e.Inputs(), e.Clock.Now()
+// is part of it, else every other logged-in account. Empty when there is none for the model.
+func (e *Env) next(c *choice, current, model string) (string, error) {
+	in, now, key := e.Inputs(), e.Clock.Now(), e.modelKey(model)
 	var r *ma.PickResult
 	var err error
 	switch {
 	case c != nil && c.pool != "":
-		r, err = ma.Next(in, c.pool, current, now, "")
+		r, err = ma.Next(in, c.pool, current, now, key)
 	case c != nil && len(c.candidates) > 1 && slices.Contains(c.candidates, current):
-		r, err = ma.NextFrom(in, c.candidates, current, now, "")
+		r, err = ma.NextFrom(in, c.candidates, current, now, key)
 	default:
 		list, lerr := ma.List(in)
 		if lerr != nil {
@@ -164,7 +168,7 @@ func (e *Env) next(c *choice, current string) (string, error) {
 				names = append(names, a.Name)
 			}
 		}
-		r, err = ma.NextFrom(in, names, current, now, "")
+		r, err = ma.NextFrom(in, names, current, now, key)
 	}
 	if err != nil || r.Account == nil || *r.Account == current {
 		return "", err
@@ -176,7 +180,7 @@ func (e *Env) next(c *choice, current string) (string, error) {
 // says what comes next when the account is part of it.
 func (e *Env) choiceFor(name string) *choice {
 	out := &choice{name: name, bound: true, why: "asked for"}
-	c, err := e.choose()
+	c, err := e.choose(nil)
 	if err != nil {
 		return out
 	}
@@ -200,7 +204,7 @@ func cmdWhich(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	c, err := e.choose()
+	c, err := e.choose(nil)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -217,10 +221,10 @@ func cmdWhich(e *Env, args []string) int {
 	}
 	if len(options) > 1 {
 		for _, o := range options {
-			e.printf("  %s: %s", o, e.availability(o))
+			e.printf("  %s: %s", o, e.availability(o, c.model))
 		}
 	} else if c.name != "" {
-		e.printf("  %s", e.availability(c.name))
+		e.printf("  %s", e.availability(c.name, c.model))
 	}
 	if c.warning != "" {
 		e.printf("warning: %s", c.warning)

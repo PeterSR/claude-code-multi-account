@@ -39,64 +39,48 @@ func cmdLimits(e *Env, args []string) int {
 	return 2
 }
 
-// runningAccount is the account this process runs under, from its environment. A default that is
-// really the active slot account is reported under that name.
-func (e *Env) runningAccount() (string, error) {
+// recordHere notes limits for the login this process runs under, found from its environment. find
+// gets the resolution. Nothing is recorded when something else than that login is billed.
+func (e *Env) recordHere(find func(ma.Inputs, *ma.Resolution) []ma.LimitEntry) {
 	in := e.Inputs()
 	res, err := ma.Resolve(in, ma.ResolveOptions{})
-	if err != nil {
-		return "", err
-	}
-	if res.Account == nil {
-		return "", errNoAccount
-	}
-	name := *res.Account
-	if name == ma.DefaultName {
-		if s, err := ma.Slot(in); err == nil && s.Name != nil {
-			name = *s.Name
-		}
-	}
-	return name, nil
-}
-
-type simpleErr string
-
-func (s simpleErr) Error() string { return string(s) }
-
-const errNoAccount = simpleErr("no account resolved")
-
-// record notes limits for the account this process runs under.
-func (e *Env) record(entries []ma.LimitEntry) {
-	if len(entries) == 0 {
-		return
-	}
-	name, err := e.runningAccount()
 	if err != nil {
 		e.errorf("ccma: cannot resolve the account: %v", err)
 		return
 	}
-	e.recordFor(name, entries)
-}
-
-func (e *Env) recordFor(name string, entries []ma.LimitEntry) {
+	if len(res.OverriddenBy) > 0 {
+		return
+	}
+	entries := find(in, res)
 	if len(entries) == 0 {
 		return
 	}
+	var known []ma.LimitInfo
+	if res.Account != nil && res.Canonical {
+		if r, err := ma.Limits(in, *res.Account); err == nil {
+			known = r.Limits
+		}
+	}
+	e.recordNew(known, entries, str(res.ConfigDir, "this session"), func(in ma.Inputs, en ma.LimitEntry) error {
+		_, err := ma.MarkLimitedFor(in, res, en)
+		return err
+	})
+}
+
+// recordNew records the entries that known does not hold yet. who names the account in a note
+// about a failure.
+func (e *Env) recordNew(known []ma.LimitInfo, entries []ma.LimitEntry, who string, mark func(ma.Inputs, ma.LimitEntry) error) {
 	in := e.Inputs()
 	if in.LockWait > limitsLockWait || in.LockWait == 0 {
 		in.LockWait = limitsLockWait // a status line must not hang behind a held lock
-	}
-	var known []ma.LimitInfo
-	if r, err := ma.Limits(in, name); err == nil {
-		known = r.Limits
 	}
 	for _, en := range entries {
 		en.UpdatedBy = "claude-code-multi-account"
 		if alreadyRecorded(known, en) {
 			continue
 		}
-		if _, err := ma.MarkLimited(in, name, en); err != nil {
-			e.errorf("ccma: cannot record limit for %s: %v", name, err)
+		if err := mark(in, en); err != nil {
+			e.errorf("ccma: cannot record limit for %s: %v", who, err)
 		}
 	}
 }
@@ -150,16 +134,28 @@ func limitsStatusline(e *Env, args []string) (code int) {
 	}
 	var payload any
 	if json.Unmarshal(stdin, &payload) == nil {
-		e.record(ma.LimitFromStatusLine(payload, e.Clock.Now()))
+		e.recordHere(func(ma.Inputs, *ma.Resolution) []ma.LimitEntry {
+			return ma.LimitFromStatusLine(payload, e.Clock.Now())
+		})
 	}
 	return 0
 }
 
 // recordFromUsage records the limits that the usage of the account shows, whoever provides it.
 func (e *Env) recordFromUsage(name string) {
-	if u, err := ma.Usage(e.Inputs(), name); err == nil {
-		e.recordFor(name, ma.LimitFromUsage(u, e.Clock.Now()))
+	in := e.Inputs()
+	u, err := ma.Usage(in, name)
+	if err != nil {
+		return
 	}
+	var known []ma.LimitInfo
+	if r, err := ma.Limits(in, name); err == nil {
+		known = r.Limits
+	}
+	e.recordNew(known, ma.LimitFromUsage(u, e.Clock.Now()), name, func(in ma.Inputs, en ma.LimitEntry) error {
+		_, err := ma.MarkLimited(in, name, en)
+		return err
+	})
 }
 
 // limitsHook handles a StopFailure hook. The hook says that a limit was met but not until when, so
@@ -184,12 +180,14 @@ func limitsHook(e *Env) (code int) {
 	if m, ok := input.(map[string]any); !ok || m["error"] != "rate_limit" {
 		return 0
 	}
-	name, err := e.runningAccount()
-	if err != nil {
-		e.errorf("ccma: cannot resolve the account: %v", err)
-		return 0
-	}
-	e.recordFromUsage(name)
+	e.recordHere(func(in ma.Inputs, res *ma.Resolution) []ma.LimitEntry {
+		u, err := ma.UsageFor(in, res)
+		if err != nil {
+			e.errorf("ccma: cannot read the usage: %v", err)
+			return nil
+		}
+		return ma.LimitFromUsage(u, e.Clock.Now())
+	})
 	return 0
 }
 

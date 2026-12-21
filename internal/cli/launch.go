@@ -132,7 +132,7 @@ func cmdExec(e *Env, args []string) int {
 	if e.Vars["CLAUDE_CONFIG_DIR"] != "" {
 		return e.execClaude(nil, nil, p.Rest)
 	}
-	c, err := e.choose()
+	c, err := e.choose(p.Rest)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -170,9 +170,9 @@ func cmdRun(e *Env, args []string) int {
 	}
 	var c *choice
 	if len(p.Pos) == 0 {
-		c, err = e.choose()
+		c, err = e.choose(p.Rest)
 	} else if pool, ok := strings.CutPrefix(p.Pos[0], "@"); ok {
-		c, err = e.choosePool(&choice{pool: pool, bound: true, why: "pool " + pool})
+		c, err = e.choosePool(&choice{pool: pool, bound: true, why: "pool " + pool}, p.Rest)
 	} else {
 		c = e.choiceFor(p.Pos[0])
 	}

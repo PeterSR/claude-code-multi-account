@@ -153,7 +153,7 @@ func (f *fixture) write(rel, content string) string {
 func (f *fixture) account(name, email string) string {
 	f.t.Helper()
 	dir := filepath.Join(f.home, ".claude-"+name)
-	f.write(".claude-"+name+"/.claude.json", `{"oauthAccount":{"emailAddress":"`+email+`","organizationName":"Org `+name+`","accountUuid":"uuid-`+name+`"}}`)
+	f.write(".claude-"+name+"/.claude.json", `{"oauthAccount":{"emailAddress":"`+email+`","organizationName":"Org `+name+`","accountUuid":"uuid-`+name+`","organizationUuid":"org-`+name+`"}}`)
 	return dir
 }
 

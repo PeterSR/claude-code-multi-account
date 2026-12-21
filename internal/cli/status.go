@@ -28,6 +28,10 @@ type statusAccount struct {
 	// Usage is how much is used, by window. UsageStale says it is too old to trust.
 	Usage      map[string]ma.UsageWindow `json:"usage"`
 	UsageStale bool                      `json:"usageStale"`
+	// UsageLimits is the same by Claude Code's meters, which include those of one model.
+	UsageLimits []ma.UsageLimit `json:"usageLimits"`
+	// Limits are the recorded limits that have not passed. available covers only those of all models.
+	Limits []ma.LimitInfo `json:"limits"`
 }
 
 type statusDoc struct {
@@ -61,17 +65,24 @@ func cmdStatus(e *Env, args []string) int {
 	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Processes: []statusProc{}}
 	now := e.Clock.Now()
 	for _, a := range list.Accounts {
-		sa := statusAccount{Name: a.Name, State: a.State, AliasOf: a.AliasOf, Available: true}
+		sa := statusAccount{Name: a.Name, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
 		sa.Active = slot.Name != nil && *slot.Name == a.Name
 		if a.State == ma.StateOK {
 			if id, err := ma.Identity(in, a.Name); err == nil && id != nil {
-				sa.Email, sa.Org = id.Email, id.OrgName
+				sa.Email, sa.Org = id.EmailAddress, id.OrganizationName
 			}
 			if at, err := ma.AvailableAt(in, a.Name, now, ""); err == nil && at.AvailableAt != nil {
 				sa.Available, sa.AvailableAt = false, at.AvailableAt
 			}
 			if u, err := ma.Usage(in, a.Name); err == nil && u != nil {
-				sa.Usage, sa.UsageStale = u.Windows, u.Stale
+				sa.Usage, sa.UsageStale, sa.UsageLimits = u.Windows, u.Stale, u.Limits
+			}
+			if r, err := ma.Limits(in, a.Name); err == nil {
+				for _, l := range r.Limits {
+					if t, ok := ma.ParseInstant(l.Until); ok && t.After(now) {
+						sa.Limits = append(sa.Limits, l)
+					}
+				}
 			}
 			if ls, err := ma.LiveSessions(in, a.Name); err == nil {
 				for _, s := range ls.Sessions {
@@ -116,7 +127,12 @@ func cmdStatus(e *Env, args []string) int {
 			} else {
 				line += "  limited until " + *a.AvailableAt
 			}
-			line += usageText(a.Usage, a.UsageStale)
+			for _, l := range a.Limits {
+				if l.Model != nil {
+					line += "  " + *l.Model + " limited until " + l.Until
+				}
+			}
+			line += usageText(a.Usage, a.UsageLimits, a.UsageStale)
 			if a.LiveSessions > 0 {
 				line += fmt.Sprintf("  %d live session(s)", a.LiveSessions)
 			}
@@ -151,12 +167,17 @@ func cmdStatus(e *Env, args []string) int {
 	return 0
 }
 
-// usageText is "  5h 64%  7d 31%" from the usage, empty when there is none.
-func usageText(w map[string]ma.UsageWindow, stale bool) string {
+// usageText is "  5h 64%  7d 31%  fable 2%" from the usage, empty when there is none.
+func usageText(w map[string]ma.UsageWindow, limits []ma.UsageLimit, stale bool) string {
 	out := ""
 	for _, k := range [][2]string{{"five_hour", "5h"}, {"seven_day", "7d"}} {
 		if u, ok := w[k[0]]; ok && u.Utilization != nil {
 			out += fmt.Sprintf("  %s %.0f%%", k[1], *u.Utilization)
+		}
+	}
+	for _, l := range limits {
+		if l.ScopeKey != nil && l.Percent != nil {
+			out += fmt.Sprintf("  %s %.0f%%", *l.ScopeKey, *l.Percent)
 		}
 	}
 	if out != "" && stale {

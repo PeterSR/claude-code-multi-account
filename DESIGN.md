@@ -76,10 +76,15 @@ binding that cannot be resolved is an error and nothing starts.
 ### Continuing at a limit
 
 - The offer comes only when the account was available before the run and is limited after it. Limits
-  come from the account's state file, whoever wrote it, and the account's usage from any provider (spec B2, not when
+  come from the login's limits file, whoever wrote it, and the account's usage from any provider (spec B2, not when
   stale), which `run` reads itself. The status line wrapper and the hook are not needed for this.
 - The session is the one Claude Code last recorded for the child's pid, else the newest session of
   the directory written during the run.
+- Limits of one model count only for that model: the last one that answered in the session (`/model` changes
+  it), else the one it was started with. Claude Code names such a limit by a short key and does not say which
+  model ids it covers. This tool takes a key that is a word of the model's name: `fable` covers `claude-fable-5-2`
+  and `fable[1m]`. When the model is not known, only limits of all models count.
+- Never when something else than the account's login was billed (`overriddenBy`).
 - Never after a signal ended the run, and at most 10 times per `ccma run`.
 - Next account: the directory's list or pool when the current account is part of it, else every
   other logged-in account in name order.
@@ -123,7 +128,8 @@ Other behaviour fixed during implementation:
   200 ms lock wait, skipping an entry that is already there (same window, model, until). Nothing is
   stored. Everything is under a recover and the exit code is always 0; if the environment cannot be
   set up, the command still runs unwrapped.
-- `limits` commands record a limit for `default` on the slot account when the slot is managed.
+- `limits statusline` and `limits hook` record for the login of the session they run in (the resolution, spec B5), and
+  record nothing when the resolution has `overriddenBy`.
 
 ## Code layout
 

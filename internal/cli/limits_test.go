@@ -55,9 +55,15 @@ func TestStatuslineRecordsLimitAndPassesThrough(t *testing.T) {
 	if len(limitsOf(t, f, "work")) != 0 {
 		t.Fatal("wrong account marked")
 	}
-	if _, err := os.Stat(filepath.Join(f.home, "state")); err == nil {
-		t.Fatal("the payload must not be stored")
-	}
+	must(t, filepath.WalkDir(filepath.Join(f.home, "state"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if b, _ := os.ReadFile(p); strings.Contains(p+string(b), sid) {
+			t.Errorf("%s holds the payload", p)
+		}
+		return nil
+	}))
 }
 
 func TestStatuslineBelowLimitRecordsNothing(t *testing.T) {
@@ -112,7 +118,7 @@ func TestStatuslineDefaultResolvesToSlotAccount(t *testing.T) {
 
 func TestHookUsesCachedUsage(t *testing.T) {
 	f := limitsFixture(t)
-	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"accountUuid":"u"},"cachedUsageUtilization":{"accountUuid":"u","fetchedAtMs":`+
+	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"accountUuid":"u","organizationUuid":"o"},"cachedUsageUtilization":{"accountUuid":"u","fetchedAtMs":`+
 		itoa(int(epoch.UnixMilli()))+`,"utilization":{"five_hour":{"utilization":100,"resets_at":"2026-12-21T14:00:00Z"}}}}`)
 	// other errors and input that is not understood record nothing
 	for _, in := range []string{`{"error":"server_error"}`, `garbage`, `null`} {

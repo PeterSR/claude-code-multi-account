@@ -75,6 +75,12 @@ choice.
 The numbers come from what Claude Code caches, or from any tool that publishes usage as the spec
 describes. `ccma limits set` records one by hand.
 
+A limit belongs to the login, so a second directory with the same login is limited too. Some plans also
+limit one model by itself. `ccma status` shows such a limit by Claude Code's short name for it, for example
+`fable 40%`, and it counts only when `claude` runs that model: the one the session last used, else
+`--model`, `ANTHROPIC_MODEL` or the account's settings. A limit is not recorded when a variable or setting,
+such as an API key, replaces the login.
+
 To also record limits during a session, or in sessions `ccma run` did not start, add either or both of
 these to settings.json. They are independent of each other:
 
