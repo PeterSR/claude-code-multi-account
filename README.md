@@ -71,8 +71,9 @@ choice.
 
 ## Limits
 
-`ccma run` reads the usage Claude Code caches when a session ends, so it needs no setup to notice a
-limit. `ccma limits set` records one by hand.
+`ccma run` checks the account's usage when a session ends, so it needs no setup to notice a limit.
+The numbers come from what Claude Code caches, or from any tool that publishes usage as the spec
+describes. `ccma limits set` records one by hand.
 
 To also record limits during a session, or in sessions `ccma` did not start, add either or both of
 these to settings.json. They are independent of each other:

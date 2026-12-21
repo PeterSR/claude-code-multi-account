@@ -25,7 +25,7 @@ type statusAccount struct {
 	Available    bool    `json:"available"`
 	AvailableAt  *string `json:"availableAt"`
 	LiveSessions int     `json:"liveSessions"`
-	// Usage is what Claude Code last cached, by window. UsageStale says it is too old to trust.
+	// Usage is how much is used, by window. UsageStale says it is too old to trust.
 	Usage      map[string]ma.UsageWindow `json:"usage"`
 	UsageStale bool                      `json:"usageStale"`
 }
@@ -151,7 +151,7 @@ func cmdStatus(e *Env, args []string) int {
 	return 0
 }
 
-// usageText is "  5h 64%  7d 31%" from the cached usage, empty when there is none.
+// usageText is "  5h 64%  7d 31%" from the usage, empty when there is none.
 func usageText(w map[string]ma.UsageWindow, stale bool) string {
 	out := ""
 	for _, k := range [][2]string{{"five_hour", "5h"}, {"seven_day", "7d"}} {

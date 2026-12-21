@@ -63,7 +63,7 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `PlanMove` then `MoveSession`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
 | `ccma limits statusline [-- cmd args]` | Optional status line wrapper: runs the user's own status line command with the same stdin, prints its output, then records limits for the session's account. |
 | `ccma limits set <account> --until WHEN`, `ccma limits clear <account>` | Record or forget limits by hand (B5). |
-| `ccma limits hook` | Optional `StopFailure` hook: on a `rate_limit` error, records what the usage Claude Code cached says. |
+| `ccma limits hook` | Optional `StopFailure` hook: on a `rate_limit` error, records what the account's usage says (spec B2). |
 
 ### The directory's choice
 
@@ -75,7 +75,7 @@ binding that cannot be resolved is an error and nothing starts.
 ### Continuing at a limit
 
 - The offer comes only when the account was available before the run and is limited after it. Limits
-  come from the account's state file, whoever wrote it, and the usage Claude Code cached (not when
+  come from the account's state file, whoever wrote it, and the account's usage from any provider (spec B2, not when
   stale), which `run` reads itself. The status line wrapper and the hook are not needed for this.
 - The session is the one Claude Code last recorded for the child's pid, else the newest session of
   the directory written during the run.

@@ -155,7 +155,7 @@ func limitsStatusline(e *Env, args []string) (code int) {
 	return 0
 }
 
-// recordFromUsage records the limits in the usage Claude Code cached for the account, if any.
+// recordFromUsage records the limits that the usage of the account shows, whoever provides it.
 func (e *Env) recordFromUsage(name string) {
 	if u, err := ma.Usage(e.Inputs(), name); err == nil {
 		e.recordFor(name, ma.LimitFromUsage(u, e.Clock.Now()))
@@ -163,7 +163,7 @@ func (e *Env) recordFromUsage(name string) {
 }
 
 // limitsHook handles a StopFailure hook. The hook says that a limit was met but not until when, so
-// the cached usage is read. It always returns 0.
+// the usage is read. It always returns 0.
 func limitsHook(e *Env) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
