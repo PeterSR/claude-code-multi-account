@@ -51,7 +51,7 @@ account, and a token refresh would write one login into the other account's `.cr
 | Command | What it does |
 |---|---|
 | `ccma setup <name>` | Once: adopt the current `~/.claude` as `~/.claude-<name>` and create the slot. See below. |
-| `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; blockers. |
+| `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; each login (Claude Code's account and organization ids) with the names signed in to it; blockers. |
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
 | `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |

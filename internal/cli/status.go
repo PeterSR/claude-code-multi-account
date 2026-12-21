@@ -34,9 +34,19 @@ type statusAccount struct {
 	Limits []ma.LimitInfo `json:"limits"`
 }
 
+// statusLogin is one real account, by Claude Code's own ids, and the local names signed in to it.
+type statusLogin struct {
+	AccountUUID      string   `json:"accountUuid"`
+	OrganizationUUID string   `json:"organizationUuid"`
+	Email            *string  `json:"email"`
+	Org              *string  `json:"organization"`
+	Names            []string `json:"names"`
+}
+
 type statusDoc struct {
 	Slot      ma.SlotInfo     `json:"slot"`
 	Accounts  []statusAccount `json:"accounts"`
+	Logins    []statusLogin   `json:"logins"`
 	Processes []statusProc    `json:"processes"`
 }
 
@@ -62,7 +72,7 @@ func cmdStatus(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Processes: []statusProc{}}
+	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}}
 	now := e.Clock.Now()
 	for _, a := range list.Accounts {
 		sa := statusAccount{Name: a.Name, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
@@ -93,6 +103,9 @@ func cmdStatus(e *Env, args []string) int {
 			}
 		}
 		doc.Accounts = append(doc.Accounts, sa)
+	}
+	if doc.Logins, err = e.logins(); err != nil {
+		return e.fail(err)
 	}
 	procs, perr := e.ScanClaude()
 	for _, c := range procs {
@@ -139,6 +152,13 @@ func cmdStatus(e *Env, args []string) int {
 		}
 		e.printf("%s", line)
 	}
+	if len(doc.Logins) > 0 {
+		e.printf("logins (who is signed in, and the names for it here):")
+		for _, l := range doc.Logins {
+			e.printf("   %s  %s  account %s  organization %s: %s", str(l.Email, "?"), str(l.Org, "-"),
+				short(l.AccountUUID), short(l.OrganizationUUID), strings.Join(l.Names, ", "))
+		}
+	}
 	if perr != nil {
 		e.printf("processes: cannot scan (%v)", perr)
 		return 0
@@ -165,6 +185,42 @@ func cmdStatus(e *Env, args []string) int {
 	}
 	e.printf("pinned: %d%s", len(pin), map[bool]string{true: " (" + strings.Join(pin, ", ") + ")", false: ""}[len(pin) > 0 && len(pin) <= 20])
 	return 0
+}
+
+// logins groups the accounts by who is signed in. An account behind several links counts once, and
+// one without a login is left out.
+func (e *Env) logins() ([]statusLogin, error) {
+	in := e.Inputs()
+	accounts, err := ma.SelectAccounts(in, nil)
+	if err != nil {
+		return nil, err
+	}
+	out, at := []statusLogin{}, map[ma.Login]int{}
+	for _, a := range accounts {
+		if a.Login == nil {
+			continue
+		}
+		i, ok := at[*a.Login]
+		if !ok {
+			i = len(out)
+			at[*a.Login] = i
+			l := statusLogin{AccountUUID: a.Login.AccountUUID, OrganizationUUID: a.Login.OrganizationUUID}
+			if id, err := ma.Identity(in, a.Name); err == nil && id != nil {
+				l.Email, l.Org = id.EmailAddress, id.OrganizationName
+			}
+			out = append(out, l)
+		}
+		out[i].Names = append(out[i].Names, a.Name)
+	}
+	return out, nil
+}
+
+// short is the first part of a uuid, enough to tell a few apart. --json has the whole.
+func short(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 // usageText is "  5h 64%  7d 31%  fable 2%" from the usage, empty when there is none.
