@@ -35,6 +35,15 @@ account, and a token refresh would write one login into the other account's `.cr
   environments are read from the memory of each process. The desktop app is also called `claude.exe` there, and is told apart by
   the `app.asar` of an Electron app. The parent chain ends where a parent is gone, since Windows does not adopt orphans.
   Stopping processes is not supported on Windows, which has no SIGTERM.
+- **Socket shims.** Package `shim` of claude-code-socket-transport (nothing to do with `ccma shim`) puts
+  agents that are not Claude Code sessions in the session registry, marked `"ccsockShim": true`. They read
+  nothing from `~/.claude` but their own entry, so `use` passes their pids in `exemptPids` too. The marker
+  alone is never enough: the entry has to be live (B3), its `procStart` has to equal that of the process,
+  and that process has to be listed with arguments and a program that are not Claude Code's. Anything else
+  is left to the library's check. `use --stop` never signals them, and they are not among the blockers.
+  `setup` and `move-home` still refuse while one runs, since it holds paths into the directory that moves.
+  The spec words `exemptPids` as processes that run with `CLAUDE_CONFIG_DIR` set to an account directory;
+  a shim is exempt for the reason behind that rule, that it does not follow the slot.
 - **Never kill yourself.** `use` and `setup` walk their own parent chain. If an ancestor is a
   blocker they refuse (switching would pull the rug from under the session running the command), and
   they never signal an ancestor. The chain is walked through unfiltered `/proc/<pid>/stat` reads, not
@@ -61,7 +70,7 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma alias add\|rename\|remove` | Spec A2 aliases. `rename` and `remove` refuse while a process runs with the link as `CLAUDE_CONFIG_DIR` (or may do so), and ask when settings or plugin files mention it. `--link` is the macOS link. |
 | `ccma move-home <account>` | Turn a plain home into a managed one. See below. |
 | `ccma confirm <account>` | Spec A3 `ConfirmLogin`. |
-| `ccma status` | Slot state and active account; the homes grouped by who is signed in, each with all its names, limits (available, until), usage and live sessions; blockers. |
+| `ccma status` | Slot state and active account; the homes grouped by who is signed in, each with all its names, limits (available, until), usage and live sessions; blockers, and socket shims that do not block. |
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
 | `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |
@@ -96,7 +105,7 @@ it is when there is neither a slot nor a binding.
 ### move-home
 
 Refuses while any Claude Code process of the user runs, pinned or not, because it cannot be proved from session records that none
-writes to the directory. The files that `setup` rewrites are backed up first. On Linux a link that already lies at the new place is swapped
+writes to the directory, and while a socket shim of the account runs or may run. The files that `setup` rewrites are backed up first. On Linux a link that already lies at the new place is swapped
 with the directory in one `renameat2(RENAME_EXCHANGE)`, so the old path never disappears; a filesystem without it is refused. Elsewhere
 the directory is renamed and the library makes the name; if that fails it is renamed back. Then paths and links are
 rewritten as in `setup`, and a slot that went through the old path is linked straight to the home.

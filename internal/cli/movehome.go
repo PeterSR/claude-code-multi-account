@@ -71,6 +71,16 @@ func cmdMoveHome(e *Env, args []string) int {
 		e.errorf("Close every session, then run this from a plain terminal.")
 		return 1
 	}
+	// they are not Claude Code processes, so the scan does not see them
+	shims, err := e.runningSocketShims(name)
+	if err != nil {
+		return e.fail(err)
+	}
+	if len(shims) > 0 {
+		e.errorf("error: socket shims are running, and hold paths into %s: pid %s", src, pidList(shims))
+		e.errorf("Stop them, then run this again.")
+		return 1
+	}
 	id := make([]byte, 6)
 	if _, err := rand.Read(id); err != nil {
 		return e.fail(err)

@@ -16,6 +16,10 @@ type statusProc struct {
 	Ancestor bool   `json:"ancestor,omitempty"`
 }
 
+type statusShim struct {
+	PID int `json:"pid"`
+}
+
 type statusAccount struct {
 	Name         string  `json:"name"`
 	Home         *string `json:"home"`
@@ -52,6 +56,8 @@ type statusDoc struct {
 	// Homes are the config directories, each once, with every name it has.
 	Homes     []ma.Home    `json:"homes"`
 	Processes []statusProc `json:"processes"`
+	// SocketShims are the entries of the active account that do not block `use`. liveSessions counts them too.
+	SocketShims []statusShim `json:"socketShims"`
 }
 
 func str(p *string, def string) string {
@@ -76,7 +82,7 @@ func cmdStatus(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}}
+	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}, SocketShims: []statusShim{}}
 	now := e.Clock.Now()
 	for _, a := range list.Accounts {
 		sa := statusAccount{Name: a.Name, Home: a.Home, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
@@ -118,6 +124,14 @@ func cmdStatus(e *Env, args []string) int {
 	for _, c := range procs {
 		doc.Processes = append(doc.Processes, statusProc{PID: c.PID, Class: c.Class.String(), Why: c.Why, Ancestor: c.Ancestor})
 	}
+	var shims []int
+	if slot.Name != nil {
+		// none when they cannot be verified
+		shims, _ = e.verifiedSocketShims(*slot.Name)
+	}
+	for _, pid := range shims {
+		doc.SocketShims = append(doc.SocketShims, statusShim{PID: pid})
+	}
 	if p.Bools["json"] {
 		b, _ := json.MarshalIndent(doc, "", "  ")
 		e.printf("%s", b)
@@ -154,6 +168,9 @@ func cmdStatus(e *Env, args []string) int {
 		}
 	}
 	e.printf("pinned: %d%s", len(pin), map[bool]string{true: " (" + strings.Join(pin, ", ") + ")", false: ""}[len(pin) > 0 && len(pin) <= 20])
+	if len(shims) > 0 {
+		e.printf("socket shims (do not block): %d (%s)", len(shims), pidList(shims))
+	}
 	return 0
 }
 

@@ -104,7 +104,14 @@ func cmdUse(e *Env, args []string) int {
 			return 1
 		}
 	}
-	res, err := ma.Activate(in, target, ma.SlotOptions{ExemptPids: pinnedPids(procs)})
+	shims, err := e.verifiedSocketShims(from)
+	if err != nil {
+		return e.fail(err)
+	}
+	if len(shims) > 0 {
+		e.printf("socket shims (do not block): %d (%s)", len(shims), pidList(shims))
+	}
+	res, err := ma.Activate(in, target, ma.SlotOptions{ExemptPids: append(pinnedPids(procs), shims...)})
 	if err != nil {
 		return e.fail(err)
 	}

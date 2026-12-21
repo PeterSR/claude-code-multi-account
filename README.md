@@ -115,6 +115,10 @@ conversation.
 - A process started through the slot follows a switch mid-conversation, so `use` refuses while any
   Claude Code process follows the slot (`CLAUDE_CONFIG_DIR` unset, empty or `~/.claude`, or an
   unreadable environment). `--stop` sends SIGTERM, waits up to 30 s and never sends SIGKILL.
+- Entries that [claude-code-socket-transport](https://github.com/PeterSR/claude-code-socket-transport)
+  writes for agents that are not Claude Code sessions do not block `use`, once it is verified that the
+  process that wrote one is still running and is not Claude Code. `status` lists them as socket shims.
+  `setup` and `move-home` still refuse while one runs.
 - `move-home`, `alias rename` and `alias remove` refuse while a Claude Code process could write to the path that
   changes.
 - Processes started by `ccma exec` or `ccma run` are pinned to an account directory and are not
