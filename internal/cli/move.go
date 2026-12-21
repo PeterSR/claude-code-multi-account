@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -10,18 +11,55 @@ import (
 func cmdMove(e *Env, args []string) int {
 	p, err := parseArgs(args, []string{"yes", "allow-org-change"}, nil)
 	if err != nil || len(p.Pos) != 2 {
-		e.errorf("usage: ccma move <account:id> <account> [--yes] [--allow-org-change]")
+		e.errorf("usage: ccma move [account:]<session-id> <account> [--yes] [--allow-org-change]")
 		return 2
 	}
-	ref, err := ma.ParseSessionRef(p.Pos[0])
-	if err != nil {
-		return e.fail(err)
+	ref, code := e.moveSource(p.Pos[0], p.Pos[1])
+	if code != 0 {
+		return code
 	}
 	m := e.Mover
 	if m == nil {
 		m = libMover{}
 	}
 	return m.Move(e, ref, p.Pos[1], p.Bools["yes"], p.Bools["allow-org-change"])
+}
+
+// moveSource reads what to move. A bare id stands for the one other account that holds the session:
+// a move keeps the original, so several can, and then the user has to say which.
+func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
+	if strings.Contains(s, ":") {
+		ref, err := ma.ParseSessionRef(s)
+		if err != nil {
+			return ma.SessionRef{}, e.fail(err)
+		}
+		return ref, 0
+	}
+	to, err := ma.SelectAccounts(e.Inputs(), []string{target})
+	if err != nil {
+		return ma.SessionRef{}, e.fail(err)
+	}
+	_, locs, err := e.locate(s)
+	if err != nil {
+		return ma.SessionRef{}, e.fail(err)
+	}
+	var from []string
+	for _, l := range locs {
+		if l.Account != to[0].Name && !slices.Contains(from, l.Account) {
+			from = append(from, l.Account)
+		}
+	}
+	switch {
+	case len(from) == 1:
+		return ma.SessionRef{Account: from[0], SessionID: s}, 0
+	case len(from) > 1:
+		e.errorf("session %s is in %s; say which one to move, for example %s:%s", s, strings.Join(from, " and "), from[0], s)
+	case len(locs) > 0:
+		e.errorf("session %s is already in %s, and in no other account", s, target)
+	default:
+		e.errorf("session %s not found in any account", s)
+	}
+	return ma.SessionRef{}, 1
 }
 
 // libMover performs the move with the spec library.

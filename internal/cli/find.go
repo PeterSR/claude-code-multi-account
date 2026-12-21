@@ -6,18 +6,47 @@ import (
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
+// locate finds a session in every account by its id, or in one account by <account>:<id>.
+func (e *Env) locate(s string) (id string, locs []ma.SessionLocation, err error) {
+	in := e.Inputs()
+	if !strings.Contains(s, ":") {
+		locs, err = ma.LocateSession(in, s)
+		return s, locs, err
+	}
+	ref, err := ma.ParseSessionRef(s)
+	if err != nil {
+		return "", nil, err
+	}
+	// entries carry the real name of an account, also when default is a link to it
+	account, err := ma.SelectAccounts(in, []string{ref.Account})
+	if err != nil {
+		return "", nil, err
+	}
+	all, err := ma.LocateSession(in, ref.SessionID)
+	for _, l := range all {
+		if l.Account == account[0].Name {
+			locs = append(locs, l)
+		}
+	}
+	return ref.SessionID, locs, err
+}
+
 func cmdFind(e *Env, args []string) int {
 	p, err := parseArgs(args, nil, nil)
 	if err != nil || len(p.Pos) != 1 {
-		e.errorf("usage: ccma find <session-id>")
+		e.errorf("usage: ccma find [account:]<session-id>")
 		return 2
 	}
-	locs, err := ma.LocateSession(e.Inputs(), p.Pos[0])
+	id, locs, err := e.locate(p.Pos[0])
 	if err != nil {
 		return e.fail(err)
 	}
 	if len(locs) == 0 {
-		e.errorf("session %s not found in any account", p.Pos[0])
+		if account, _, ok := strings.Cut(p.Pos[0], ":"); ok {
+			e.errorf("session %s not found in %s; ccma find %s looks in every account", id, account, id)
+		} else {
+			e.errorf("session %s not found in any account", id)
+		}
 		return 1
 	}
 	for _, l := range locs {
@@ -25,7 +54,7 @@ func cmdFind(e *Env, args []string) int {
 		if l.Cwd != nil {
 			cwd = *l.Cwd
 		}
-		e.printf("%s:%s  %s  %s  cwd %s", l.Account, p.Pos[0], l.Mtime, l.Status, cwd)
+		e.printf("%s:%s  %s  %s  cwd %s", l.Account, id, l.Mtime, l.Status, cwd)
 		line := "  " + l.TranscriptPath
 		if len(l.OrgsSeen) > 0 {
 			line += "  orgs seen: " + strings.Join(l.OrgsSeen, ", ")

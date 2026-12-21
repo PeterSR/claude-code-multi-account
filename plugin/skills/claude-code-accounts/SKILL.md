@@ -1,6 +1,6 @@
 ---
 name: claude-code-accounts
-description: Work with several Claude Code accounts on one machine using ccma. Use when the user mentions their work or personal (or any other) Claude account, asks which account this is or who is logged in, wants a session or conversation from another account, wants to continue one on another account, has hit a usage limit and wants to go on elsewhere, or wants a directory to use a certain account.
+description: Work with several Claude Code accounts on one machine using ccma. Use when the user mentions their work or personal (or any other) Claude account, asks which account this is or who is logged in, wants a session or conversation from another account, wants to continue one on another account, says to continue or look at a session by its id, has hit a usage limit and wants to go on elsewhere, or wants a directory to use a certain account.
 ---
 
 # Claude Code accounts
@@ -28,15 +28,33 @@ These change nothing:
 | Accounts, logins, usage, limits, running sessions | `ccma status`, or `ccma status --json` |
 | The account a directory leads to, and why | `ccma which` |
 | Sessions of a directory in every account, newest first | `ccma sessions --cwd DIR` |
-| A session by id, in every account | `ccma find <session-id>` |
+| A session by id, in every account (or in one: `<account>:<session-id>`) | `ccma find <session-id>` |
 
-Sessions are written as `<account>:<session-id>`. `ccma find` prints the transcript's path, so to read a
-conversation from another account, read that file. It does not have to be moved for that. To search by
-content, search `projects/` in the config directory of every account.
+Sessions are written as `<account>:<session-id>`. `ccma find` and `ccma move` also take the id alone. To
+search by content, search `projects/` in the config directory of every account.
+
+## "Continue session <id>"
+
+You cannot turn into another session, but you can pick up its work here. Do not ask which account it is
+in, look:
+
+1. `ccma find <id>` gives its account, status, directory and transcript path. If several accounts hold a
+   copy, take the newest, which is first.
+2. If its status is `live`, it is open somewhere else. Say so and ask before you go on.
+3. If it is in another account, reading it sends its content to the organization of this session's account.
+   Compare the organizations in `ccma status`. Unless they are the same, tell the user and ask before you
+   open the transcript.
+4. Read the transcript: the last compaction summary if there is one, the user's messages, and the end. It is
+   JSON lines and can be large, so extract these instead of reading the whole file.
+5. Say in a few lines where it stopped, check the files it worked on, and carry on. If its directory is not
+   the current one, say so first.
+6. Mention how to resume the real conversation with its full context. In this account that is
+   `cd <directory> && claude --resume <id>`. In another account it is `ccma run <account> -- --resume <id>` in
+   that directory, or the move below to have it on this account.
 
 ## Continue a conversation on another account
 
-Only when the user asks. `ccma move <account>:<session-id> <account>` copies it and keeps the
+Only when the user asks. `ccma move <session-id> <account>` copies it and keeps the
 original. It asks first, and without a terminal the answer is no, so:
 
 1. Find the session with `ccma sessions` or `ccma find`. It must not be running, so the session you are

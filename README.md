@@ -26,9 +26,9 @@ Or build from a clone:
     ccma claim <account> [DIR]           tie a directory to an account (unclaim releases it)
     ccma exec [-- args]                  what the shim calls: like run, but replaces itself with claude
     ccma shim                            print the shell function and PATH wrapper instructions
-    ccma find <session-id>               locate a session in every account
+    ccma find [account:]<session-id>     locate a session in every account, or in one
     ccma sessions [--cwd DIR]            sessions of a directory in every account
-    ccma move <account:id> <account>     move a stopped session to another account (asks before another organization)
+    ccma move [account:]<id> <account>   move a stopped session to another account (asks before another organization)
     ccma limits set|clear <account>      record a limit by hand (--until 5h, 2d or a time), or forget limits
     ccma limits statusline [-- cmd args] status line wrapper that records rate limits
     ccma limits hook                     StopFailure hook that records rate limits

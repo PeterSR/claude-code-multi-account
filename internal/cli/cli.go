@@ -14,9 +14,9 @@ commands:
   claim <account> [DIR]                tie a directory to an account (unclaim releases it)
   exec [-- args]                       what the shim calls: like run, but replaces itself with claude
   shim                                 print the shell function and PATH wrapper instructions
-  find <session-id>                    locate a session in every account
+  find [account:]<session-id>          locate a session in every account, or in one
   sessions [--cwd DIR]                 sessions of a directory in every account
-  move <account:id> <account> [--yes]  move a stopped session to another account
+  move [account:]<id> <account>        move a stopped session to another account
   limits set|clear <account>           record a limit by hand, or forget limits
   limits statusline [-- cmd args]      status line wrapper that records rate limits
   limits hook                          StopFailure hook that records rate limits

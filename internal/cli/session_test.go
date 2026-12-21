@@ -45,3 +45,53 @@ func TestSessionAccountFromTheTranscript(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionByIDOrReference(t *testing.T) {
+	f := useFixture(t) // work is active, so default is a link to it
+	const only, both, here = "aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3"
+	put := func(account, id string) {
+		f.write(".claude-"+account+"/projects/-x/"+id+".jsonl", `{"type":"session-owner","organizationUuid":"org-personal"}`+"\n")
+	}
+	f.account("third", "t@example.com")
+	put("work", only)
+	put("work", both)
+	put("third", both)
+	put("personal", here)
+
+	for _, s := range []string{only, "work:" + only, "default:" + only} {
+		if f.run("find", s) != 0 {
+			t.Errorf("find %s: %s", s, f.errb)
+		}
+		contains(t, f.out.String(), "work:"+only+"  ")
+	}
+	f.run("find", "third:"+both)
+	contains(t, f.out.String(), "third:"+both)
+	if strings.Contains(f.out.String(), "work:") {
+		t.Errorf("another account: %s", f.out)
+	}
+	for s, want := range map[string]string{
+		"personal:" + only: "not found in personal",
+		"nope:" + only:     "ACCOUNT_NOT_FOUND",
+		"work:a/b":         "INVALID_SESSION_REF",
+	} {
+		if f.run("find", s) != 1 {
+			t.Errorf("find %s succeeded", s)
+		}
+		contains(t, f.errb.String(), want)
+	}
+
+	for s, want := range map[string]string{
+		both:   "say which one to move",
+		here:   "already in personal",
+		"none": "not found in any account",
+	} {
+		if f.run("move", s, "personal", "--yes") != 1 {
+			t.Errorf("move %s succeeded", s)
+		}
+		contains(t, f.errb.String(), want)
+	}
+	if f.run("move", only, "personal", "--yes") != 0 {
+		t.Fatalf("%s%s", f.out, f.errb)
+	}
+	contains(t, f.out.String(), "moved work:"+only+" to personal")
+}
