@@ -52,14 +52,36 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma setup <name>` | Once: adopt the current `~/.claude` as `~/.claude-<name>` and create the slot. See below. |
 | `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; blockers. |
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
-| `ccma run <account|@pool> [-- args]` | Launch `claude` under an account (pool: first available, spec B6) with the spec's launch env (B1). |
-| `ccma exec [-- args]` | What the shim calls: pin to the active account and exec `claude`. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
+| `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
+| `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |
+| `ccma which` | The directory's choice, its reason, and the availability of each option. |
+| `ccma claim <account> [DIR]`, `ccma unclaim` | Spec A3 `Claim` and `Unclaim`. |
+| `ccma exec [-- args]` | What the shim calls: exec `claude` under the directory's choice. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
 | `ccma shim` | Print the shell function (`claude() { command ccma exec -- "$@"; }`) for bash, zsh and fish, and how to install a `claude` wrapper earlier in `PATH` for tools that do not read shell functions. The wrapper must not replace the real binary. |
 | `ccma find <id>` | Spec B4 `LocateSession` across all accounts. |
 | `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
-| `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `FlowPlan` then `Flow`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
+| `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `PlanMove` then `MoveSession`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
 | `ccma limits statusline [-- cmd args]` | Status line wrapper: stores the payload (spec B5 path), records limits for the session's account, then runs the user's own status line command with the same stdin and prints its output. |
+| `ccma limits set <account> --until WHEN`, `ccma limits clear <account>` | Record or forget limits by hand (B5). |
 | `ccma limits hook` | `StopFailure` hook: records a limit from the stored payload. |
+
+### The directory's choice
+
+Spec A4 `Resolve` with `ignoreHookEnv`: environment, claims and markers, then the active account by
+its real name so the launch is pinned. From a list or pool the first available account is taken; if
+all are limited, the first runs with a warning, because a limit is advice (extra usage may apply). A
+binding that cannot be resolved is an error and nothing starts.
+
+### Continuing at a limit
+
+- The offer comes only when the account was available before the run and is limited after it. Limits
+  come from the status line wrapper, the hook, and the usage Claude Code cached (not when stale).
+- The session is the one Claude Code last recorded for the child's pid, else the newest session of
+  the directory written during the run.
+- Never after a signal ended the run, and at most 10 times per `ccma run`.
+- Next account: the directory's list or pool when the current account is part of it, else every
+  other logged-in account in name order.
+- Shim launches are a plain exec with no parent left to make an offer; `ccma continue` covers them.
 
 ### setup
 

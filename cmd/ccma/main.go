@@ -25,11 +25,11 @@ func main() {
 	}
 	self := os.Getpid()
 	exe, _ := os.Executable()
-	fi, _ := os.Stdin.Stat()
 	e := &cli.Env{
 		Home: in.Home, Cwd: in.Cwd, Platform: in.Platform, Vars: in.Env,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
-		Interactive: fi != nil && fi.Mode()&os.ModeCharDevice != 0,
+		Interactive: isTerminal(os.Stdin),
+		Terminal:    isTerminal(os.Stdin) && isTerminal(os.Stdout),
 		Procs:       proc.NewLinux(), LibProcs: in.Processes, FS: in.FS, Clock: ma.SystemClock{},
 		Sleep: time.Sleep,
 		// The real signaller refuses pid 1, anything below and this process itself.
@@ -39,7 +39,8 @@ func main() {
 			}
 			return syscall.Kill(pid, sig)
 		},
-		Exec: syscall.Exec,
+		Exec:  syscall.Exec,
+		Spawn: spawn,
 		Run: func(s cli.RunSpec) error {
 			path, err := exec.LookPath(s.Path)
 			if err != nil {

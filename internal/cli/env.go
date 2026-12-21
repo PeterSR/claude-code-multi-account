@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -41,6 +42,8 @@ type Env struct {
 	Stderr io.Writer
 	// Interactive says whether prompts may be asked of a person.
 	Interactive bool
+	// Terminal says whether stdin and stdout are both terminals, so an interactive claude can run.
+	Terminal bool
 
 	Procs    proc.Table
 	LibProcs ma.ProcessTable
@@ -51,6 +54,9 @@ type Env struct {
 	Signal func(pid int, sig syscall.Signal) error
 	// Exec replaces the process. It returns only on failure.
 	Exec func(path string, argv, env []string) error
+	// Spawn runs claude as a child with the inherited terminal. started gets its pid. signaled is
+	// true when it, or ccma, was stopped by a signal.
+	Spawn func(s SpawnSpec, started func(pid int)) (code int, signaled bool, err error)
 	// Run runs a child process to completion.
 	Run func(RunSpec) error
 	// Pid is the pid of this process and Executable the path of this binary.
@@ -78,7 +84,11 @@ func (e *Env) errorf(format string, a ...any) { fmt.Fprintf(e.Stderr, format+"\n
 // fail prints an error and returns exit code 1.
 func (e *Env) fail(err error) int {
 	if le, ok := err.(*ma.Error); ok && le.Code != "" {
-		e.errorf("error: %s (%s)", le.Message, le.Code)
+		at := ""
+		if le.Path != "" && !strings.Contains(le.Message, le.Path) {
+			at = ": " + le.Path
+		}
+		e.errorf("error: %s (%s)%s", le.Message, le.Code, at)
 	} else {
 		e.errorf("error: %v", err)
 	}

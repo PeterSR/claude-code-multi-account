@@ -3,10 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,9 +17,14 @@ import (
 
 var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
+const limitsUsage = `usage: ccma limits set <account> --until WHEN [--window W] [--model M]
+       ccma limits clear <account> [--window W [--model M]]
+       ccma limits statusline [-- cmd args]
+       ccma limits hook`
+
 func cmdLimits(e *Env, args []string) int {
 	if len(args) == 0 {
-		e.errorf("usage: ccma limits statusline [-- cmd args] | ccma limits hook")
+		e.errorf("%s", limitsUsage)
 		return 2
 	}
 	switch args[0] {
@@ -25,8 +32,12 @@ func cmdLimits(e *Env, args []string) int {
 		return limitsStatusline(e, args[1:])
 	case "hook":
 		return limitsHook(e)
+	case "set":
+		return limitsSet(e, args[1:])
+	case "clear":
+		return limitsClear(e, args[1:])
 	}
-	e.errorf("usage: ccma limits statusline [-- cmd args] | ccma limits hook")
+	e.errorf("%s", limitsUsage)
 	return 2
 }
 
@@ -114,6 +125,7 @@ func (s simpleErr) Error() string { return string(s) }
 
 const errNoAccount = simpleErr("no account resolved")
 
+// record notes limits for the account this process runs under.
 func (e *Env) record(entries []ma.LimitEntry) {
 	if len(entries) == 0 {
 		return
@@ -121,6 +133,13 @@ func (e *Env) record(entries []ma.LimitEntry) {
 	name, err := e.runningAccount()
 	if err != nil {
 		e.errorf("ccma: cannot resolve the account: %v", err)
+		return
+	}
+	e.recordFor(name, entries)
+}
+
+func (e *Env) recordFor(name string, entries []ma.LimitEntry) {
+	if len(entries) == 0 {
 		return
 	}
 	in := e.Inputs()
@@ -232,5 +251,79 @@ func limitsHook(e *Env) (code int) {
 		last = e.loadPayload(sid)
 	}
 	e.record(ma.LimitFromStopFailure(input, last, e.Clock.Now()))
+	return 0
+}
+
+// parseWhen reads an RFC 3339 instant or a duration from now: 5h, 90m, 2d.
+func parseWhen(s string, now time.Time) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		if n, err := strconv.Atoi(days); err == nil && n > 0 && n <= 366 {
+			return now.AddDate(0, 0, n), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		return now.Add(d), nil
+	}
+	return time.Time{}, fmt.Errorf("cannot read %q; use a duration such as 5h or 2d, or a time such as 2026-12-21T14:00:00Z", s)
+}
+
+func modelFlag(p *parsed) *string {
+	if m := p.Strs["model"]; m != "" {
+		return &m
+	}
+	return nil
+}
+
+func limitsSet(e *Env, args []string) int {
+	p, err := parseArgs(args, nil, []string{"until", "window", "model"})
+	if err != nil || len(p.Pos) != 1 || p.Strs["until"] == "" {
+		e.errorf("%s", limitsUsage)
+		return 2
+	}
+	until, err := parseWhen(p.Strs["until"], e.Clock.Now())
+	if err != nil {
+		e.errorf("error: %v", err)
+		return 2
+	}
+	if !until.After(e.Clock.Now()) {
+		e.errorf("error: %s has already passed", p.Strs["until"])
+		return 2
+	}
+	window := p.Strs["window"]
+	if window == "" {
+		window = "manual"
+	}
+	if _, err := ma.MarkLimited(e.Inputs(), p.Pos[0], ma.LimitEntry{Window: window, Model: modelFlag(p), Until: until, Reason: "manual", UpdatedBy: "ccma"}); err != nil {
+		return e.fail(err)
+	}
+	e.printf("%s is limited until %s", p.Pos[0], e.when(until))
+	return 0
+}
+
+func limitsClear(e *Env, args []string) int {
+	p, err := parseArgs(args, nil, []string{"window", "model"})
+	if err != nil || len(p.Pos) != 1 || (p.Strs["model"] != "" && p.Strs["window"] == "") {
+		e.errorf("%s", limitsUsage)
+		return 2
+	}
+	in, name := e.Inputs(), p.Pos[0]
+	known, err := ma.Limits(in, name)
+	if err != nil {
+		return e.fail(err)
+	}
+	n := 0
+	for _, l := range known.Limits {
+		if w := p.Strs["window"]; w != "" && (l.Window != w || str(l.Model, "") != p.Strs["model"]) {
+			continue
+		}
+		if _, err := ma.ClearLimited(in, name, l.Window, l.Model); err != nil {
+			return e.fail(err)
+		}
+		n++
+	}
+	e.printf("cleared %d limit(s) of %s", n, name)
 	return 0
 }

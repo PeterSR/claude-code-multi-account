@@ -29,53 +29,9 @@ type libMover struct{}
 
 func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg bool) int {
 	s := ref.Account + ":" + ref.SessionID
-	in := e.Inputs()
-	plan, err := ma.FlowPlan(in, s, target)
-	if err != nil {
-		return e.fail(err)
-	}
-	switch plan.SourceStatus {
-	case "live":
-		e.errorf("%s is running; stop it first (ccma status lists it)", s)
-		return 1
-	case "unknown":
-		e.errorf("%s may be running (its process cannot be checked); stop it first", s)
-		return 1
-	}
-	switch plan.TargetStatus {
-	case "live":
-		e.errorf("%s has its own copy of this session running; stop it first", target)
-		return 1
-	case "unknown":
-		e.errorf("%s has a copy of this session that may be running; stop it first", target)
-		return 1
-	}
-	switch plan.TargetHolds {
-	case "diverged":
-		e.errorf("%s already holds a different, continued copy of this session; nothing was moved", target)
-		return 1
-	case "other":
-		e.errorf("%s already holds files of this session but no transcript to compare; nothing was moved", target)
-		return 1
-	}
-	if plan.CrossesOrg != ma.TriFalse {
-		what := "belongs to another organization"
-		if plan.CrossesOrg == ma.TriUnknown {
-			what = "may belong to another organization (it cannot be told)"
-		}
-		e.printf("%s %s than this conversation has been sent to.", target, what)
-		e.printf("Its admins may be able to read the whole history once it continues there.")
-		if !allowOrg && !e.confirm("Move it anyway?", false) {
-			e.errorf("not moved; pass --allow-org-change to move without asking")
-			return 1
-		}
-	} else if !e.confirm("Move "+s+" to "+target+"?", yes) {
-		e.errorf("not moved")
-		return 1
-	}
-	res, err := ma.Flow(in, s, target, ma.FlowOptions{})
-	if err != nil {
-		return e.fail(err)
+	res, code := e.moveSession(s, target, "Move "+s+" to "+target+"?", yes, allowOrg)
+	if code != 0 {
+		return code
 	}
 	e.printf("moved %s to %s (%d files)", s, target, len(res.Copied))
 	cmd := "claude " + strings.Join(res.Resume.Args, " ")
@@ -89,4 +45,58 @@ func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg boo
 	e.printf("continue it with: %s", run)
 	e.printf("or, once %s is active: %s", target, cmd)
 	return 0
+}
+
+// moveSession checks a move, asks, and performs it. question is asked when the move stays within
+// one organization. Another organization always needs its own answer, which yes does not give.
+func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.MoveResult, int) {
+	in := e.Inputs()
+	plan, err := ma.PlanMove(in, s, target)
+	if err != nil {
+		return nil, e.fail(err)
+	}
+	switch plan.SourceStatus {
+	case "live":
+		e.errorf("%s is running; stop it first (ccma status lists it)", s)
+		return nil, 1
+	case "unknown":
+		e.errorf("%s may be running (its process cannot be checked); stop it first", s)
+		return nil, 1
+	}
+	switch plan.TargetStatus {
+	case "live":
+		e.errorf("%s has its own copy of this session running; stop it first", target)
+		return nil, 1
+	case "unknown":
+		e.errorf("%s has a copy of this session that may be running; stop it first", target)
+		return nil, 1
+	}
+	switch plan.TargetHolds {
+	case "diverged":
+		e.errorf("%s already holds a different, continued copy of this session; nothing was moved", target)
+		return nil, 1
+	case "other":
+		e.errorf("%s already holds files of this session but no transcript to compare; nothing was moved", target)
+		return nil, 1
+	}
+	if plan.CrossesOrg != ma.TriFalse {
+		what := "belongs to another organization"
+		if plan.CrossesOrg == ma.TriUnknown {
+			what = "may belong to another organization (it cannot be told)"
+		}
+		e.printf("%s %s than this conversation has been sent to.", target, what)
+		e.printf("Its admins may be able to read the whole history once it continues there.")
+		if !allowOrg && !e.confirm("Move it to "+target+" anyway?", false) {
+			e.errorf("not moved; pass --allow-org-change to move without asking")
+			return nil, 1
+		}
+	} else if !e.confirm(question, yes) {
+		e.errorf("not moved")
+		return nil, 1
+	}
+	res, err := ma.MoveSession(in, s, target, ma.MoveOptions{})
+	if err != nil {
+		return nil, e.fail(err)
+	}
+	return res, 0
 }

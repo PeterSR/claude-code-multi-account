@@ -25,6 +25,9 @@ type statusAccount struct {
 	Available    bool    `json:"available"`
 	AvailableAt  *string `json:"availableAt"`
 	LiveSessions int     `json:"liveSessions"`
+	// Usage is what Claude Code last cached, by window. UsageStale says it is too old to trust.
+	Usage      map[string]ma.UsageWindow `json:"usage"`
+	UsageStale bool                      `json:"usageStale"`
 }
 
 type statusDoc struct {
@@ -66,6 +69,9 @@ func cmdStatus(e *Env, args []string) int {
 			}
 			if at, err := ma.AvailableAt(in, a.Name, now, ""); err == nil && at.AvailableAt != nil {
 				sa.Available, sa.AvailableAt = false, at.AvailableAt
+			}
+			if u, err := ma.Usage(in, a.Name); err == nil && u != nil {
+				sa.Usage, sa.UsageStale = u.Windows, u.Stale
 			}
 			if ls, err := ma.LiveSessions(in, a.Name); err == nil {
 				for _, s := range ls.Sessions {
@@ -110,6 +116,7 @@ func cmdStatus(e *Env, args []string) int {
 			} else {
 				line += "  limited until " + *a.AvailableAt
 			}
+			line += usageText(a.Usage, a.UsageStale)
 			if a.LiveSessions > 0 {
 				line += fmt.Sprintf("  %d live session(s)", a.LiveSessions)
 			}
@@ -142,4 +149,18 @@ func cmdStatus(e *Env, args []string) int {
 	}
 	e.printf("pinned: %d%s", len(pin), map[bool]string{true: " (" + strings.Join(pin, ", ") + ")", false: ""}[len(pin) > 0 && len(pin) <= 20])
 	return 0
+}
+
+// usageText is "  5h 64%  7d 31%" from the cached usage, empty when there is none.
+func usageText(w map[string]ma.UsageWindow, stale bool) string {
+	out := ""
+	for _, k := range [][2]string{{"five_hour", "5h"}, {"seven_day", "7d"}} {
+		if u, ok := w[k[0]]; ok && u.Utilization != nil {
+			out += fmt.Sprintf("  %s %.0f%%", k[1], *u.Utilization)
+		}
+	}
+	if out != "" && stale {
+		out += " (old)"
+	}
+	return out
 }

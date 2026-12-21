@@ -8,12 +8,16 @@ commands:
   setup <name> [--yes]                 adopt ~/.claude as ~/.claude-<name> and create the slot
   status [--json]                      slot, accounts, limits, sessions, blockers
   use <account> [--stop]               switch the slot
-  run <account|@pool> [-- args]        launch claude under an account
-  exec [-- args]                       pin to the active account and exec claude (used by the shim)
+  run [account|@pool] [-- args]        launch claude; without an account, the directory's or the active one
+  continue [account] [-- args]         continue this directory's newest session on another account
+  which                                the account this directory leads to, and why
+  claim <account> [DIR]                tie a directory to an account (unclaim releases it)
+  exec [-- args]                       what the shim calls: like run, but replaces itself with claude
   shim                                 print the shell function and PATH wrapper instructions
   find <session-id>                    locate a session in every account
   sessions [--cwd DIR]                 sessions of a directory in every account
-  move <account:id> <account> [--yes]  continue a session in another account
+  move <account:id> <account> [--yes]  move a stopped session to another account
+  limits set|clear <account>           record a limit by hand, or forget limits
   limits statusline [-- cmd args]      status line wrapper that records rate limits
   limits hook                          StopFailure hook that records rate limits
 `
@@ -37,6 +41,14 @@ func Run(e *Env, args []string) int {
 		return cmdUse(e, rest)
 	case "run":
 		return cmdRun(e, rest)
+	case "continue":
+		return cmdContinue(e, rest)
+	case "which":
+		return cmdWhich(e, rest)
+	case "claim":
+		return cmdClaim(e, rest, true)
+	case "unclaim":
+		return cmdClaim(e, rest, false)
 	case "exec":
 		return cmdExec(e, rest)
 	case "shim":

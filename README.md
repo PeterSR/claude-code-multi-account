@@ -20,17 +20,41 @@ library until that is tagged. Build from a clone that sits beside the spec repos
     ccma setup <name> [--yes]            adopt ~/.claude as ~/.claude-<name> and create the slot
     ccma status [--json]                 slot, accounts, limits, live sessions, blockers
     ccma use <account> [--stop]            switch the slot
-    ccma run <account|@pool> [-- args]   launch claude under an account (pool: first available)
-    ccma exec [-- args]                  pin to the active account and exec claude (the shim calls this)
+    ccma run [account|@pool] [-- args]   launch claude; without an account, the directory's or the active one
+    ccma continue [account] [-- args]    continue this directory's newest session on another account
+    ccma which                           the account this directory leads to, and why
+    ccma claim <account> [DIR]           tie a directory to an account (unclaim releases it)
+    ccma exec [-- args]                  what the shim calls: like run, but replaces itself with claude
     ccma shim                            print the shell function and PATH wrapper instructions
     ccma find <session-id>               locate a session in every account
     ccma sessions [--cwd DIR]            sessions of a directory in every account
     ccma move <account:id> <account>     move a stopped session to another account (asks before another organization)
+    ccma limits set|clear <account>      record a limit by hand (--until 5h, 2d or a time), or forget limits
     ccma limits statusline [-- cmd args] status line wrapper that records rate limits
     ccma limits hook                     StopFailure hook that records rate limits
 
 Run `ccma shim` after `setup`, so a plain `claude` pins itself to the account that is active when
 it starts.
+
+## Which account runs
+
+A directory can have its own account: `ccma claim personal ~/dev/personal`. Below it, `ccma run` and
+(with the shim) plain `claude` use that account, whatever is active. Anywhere else they use the
+active one. `ccma which` tells you the answer and the reason. For an order of preference, put a
+`.claude-code-multi-account` file with `work, personal` in the directory; such files are ignored
+inside git working trees unless `CCMA_TRUST_REPO_MARKERS=1`, so a cloned repository cannot pick your
+account.
+
+## When an account runs out
+
+`ccma run` waits for `claude` in a terminal. If the account reached its limit during the run, it
+offers to continue the same conversation on the next account: the next in the directory's list or
+pool, else another logged-in account. Moving to another organization always asks, since its admins
+may be able to read the history.
+
+After a plain `claude`, run `ccma continue` in the same directory. A limit never stops you from
+starting an account, since extra usage may apply; ccma only prefers another when you gave it a
+choice.
 
 ## Safety model
 

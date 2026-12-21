@@ -97,22 +97,32 @@ func resolved(p string) string {
 	return ""
 }
 
-func (e *Env) execClaude(set map[string]string, unset []string, args []string) int {
-	path, err := e.findClaude()
+// claudeCommand finds claude and builds its argv and environment.
+func (e *Env) claudeCommand(set map[string]string, unset []string, args []string) (path string, argv, env []string, err error) {
+	path, err = e.findClaude()
 	if err != nil {
-		e.errorf("error: %v", err)
-		return 127
+		return "", nil, nil, err
 	}
 	child := map[string]string{"CCMA_EXEC": "1"}
 	for k, v := range set {
 		child[k] = v
 	}
-	argv := append([]string{"claude"}, args...)
-	err = e.Exec(path, argv, environ(e.Vars, child, unset))
+	return path, append([]string{"claude"}, args...), environ(e.Vars, child, unset), nil
+}
+
+func (e *Env) execClaude(set map[string]string, unset []string, args []string) int {
+	path, argv, env, err := e.claudeCommand(set, unset, args)
+	if err != nil {
+		e.errorf("error: %v", err)
+		return 127
+	}
+	err = e.Exec(path, argv, env)
 	e.errorf("error: exec %s: %v", path, err)
 	return 127
 }
 
+// cmdExec is what the shim calls. It replaces itself with claude, pinned to the directory's
+// account, else to the active one.
 func cmdExec(e *Env, args []string) int {
 	p, err := parseArgs(args, nil, nil)
 	if err != nil || len(p.Pos) != 0 {
@@ -122,47 +132,67 @@ func cmdExec(e *Env, args []string) int {
 	if e.Vars["CLAUDE_CONFIG_DIR"] != "" {
 		return e.execClaude(nil, nil, p.Rest)
 	}
-	slot, err := ma.Slot(e.Inputs())
-	if err != nil || slot.State != ma.SlotManaged || slot.Name == nil {
-		return e.execClaude(nil, nil, p.Rest)
-	}
-	env, err := ma.Env(e.Inputs(), *slot.Name, ma.EnvOptions{})
+	c, err := e.choose()
 	if err != nil {
 		return e.fail(err)
 	}
+	if c.name == "" || (!c.bound && c.name == ma.DefaultName) {
+		return e.execClaude(nil, nil, p.Rest) // no slot and no binding: exactly as without ccma
+	}
+	env, err := ma.Env(e.Inputs(), c.name, ma.EnvOptions{})
+	if err != nil {
+		return e.fail(err)
+	}
+	e.announce(c, env.OverriddenBy, c.bound)
 	return e.execClaude(env.Set, env.Unset, p.Rest)
 }
 
+// announce says which account runs and why.
+func (e *Env) announce(c *choice, overridden []string, always bool) {
+	if c.warning != "" {
+		e.errorf("warning: %s", c.warning)
+	}
+	if len(overridden) > 0 {
+		e.errorf("warning: these still override the login: %s", strings.Join(overridden, ", "))
+	}
+	if always {
+		e.errorf("running claude as %s (%s)", c.name, c.why)
+	}
+}
+
+// cmdRun launches claude under an account: the one named, one of a pool, or the directory's. In a
+// terminal it stays around to offer the next account when this one runs out.
 func cmdRun(e *Env, args []string) int {
 	p, err := parseArgs(args, nil, nil)
-	if err != nil || len(p.Pos) != 1 {
-		e.errorf("usage: ccma run <account|@pool> [-- args]")
+	if err != nil || len(p.Pos) > 1 {
+		e.errorf("usage: ccma run [account|@pool] [-- args]")
 		return 2
 	}
-	in := e.Inputs()
-	target := p.Pos[0]
-	name := target
-	if pool, ok := strings.CutPrefix(target, "@"); ok {
-		pick, err := ma.Pick(in, pool, e.Clock.Now(), "")
-		if err != nil {
-			return e.fail(err)
-		}
-		if pick.Account == nil {
-			e.errorf("error: no available account in pool %q", pool)
-			return 1
-		}
-		name = *pick.Account
+	var c *choice
+	if len(p.Pos) == 0 {
+		c, err = e.choose()
+	} else if pool, ok := strings.CutPrefix(p.Pos[0], "@"); ok {
+		c, err = e.choosePool(&choice{pool: pool, bound: true, why: "pool " + pool})
+	} else {
+		c = e.choiceFor(p.Pos[0])
 	}
-	if _, err := ma.Identity(in, name); err != nil { // gates: the account must exist and be ok
-		return e.fail(err)
-	}
-	env, err := ma.Env(in, name, ma.EnvOptions{})
 	if err != nil {
 		return e.fail(err)
 	}
-	if len(env.OverriddenBy) > 0 {
-		e.errorf("warning: these still override the login: %s", strings.Join(env.OverriddenBy, ", "))
+	if c.name == "" {
+		return e.execClaude(nil, nil, p.Rest)
 	}
-	e.errorf("running claude as %s", name)
+	in := e.Inputs()
+	if _, err := ma.Identity(in, c.name); err != nil { // gates: the account must exist and be ok
+		return e.fail(err)
+	}
+	env, err := ma.Env(in, c.name, ma.EnvOptions{})
+	if err != nil {
+		return e.fail(err)
+	}
+	e.announce(c, env.OverriddenBy, true)
+	if e.Terminal && !printMode(p.Rest) {
+		return e.supervise(launch{account: c.name, args: p.Rest, from: c})
+	}
 	return e.execClaude(env.Set, env.Unset, p.Rest)
 }
