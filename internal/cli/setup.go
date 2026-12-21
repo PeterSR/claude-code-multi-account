@@ -66,7 +66,7 @@ func scanLinks(home, dir, newName string) []linkFix {
 }
 
 func repoint(l linkFix) error {
-	tmp := l.path + ".ccma-tmp"
+	tmp := l.path + ".claude-code-multi-account-tmp"
 	_ = os.Remove(tmp)
 	if err := os.Symlink(l.newTarget, tmp); err != nil {
 		return err
@@ -132,9 +132,9 @@ func cmdSetup(e *Env, args []string) int {
 	// 3. backup
 	claudeDir := filepath.Join(e.Home, ".claude")
 	stamp := e.Clock.Now().UTC().Format("20060102T150405Z")
-	backupName := ".ccma-backup-" + stamp
+	backupName := ".claude-code-multi-account-backup-" + stamp
 	// a backup folder left by an earlier attempt that stopped before Adopt is reused
-	if old, _ := filepath.Glob(filepath.Join(claudeDir, ".ccma-backup-*")); len(old) > 0 {
+	if old, _ := filepath.Glob(filepath.Join(claudeDir, ".claude-code-multi-account-backup-*")); len(old) > 0 {
 		sort.Strings(old)
 		backupName = filepath.Base(old[len(old)-1])
 	}

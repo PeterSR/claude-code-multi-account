@@ -1,4 +1,4 @@
-// Package cli implements the ccma commands. Everything it touches comes in through [Env], so tests
+// Package cli implements the commands of claude-code-multi-account. Everything it touches comes in through [Env], so tests
 // can run every command against a temporary home and a fake process table.
 package cli
 
@@ -55,7 +55,7 @@ type Env struct {
 	// Exec replaces the process. It returns only on failure.
 	Exec func(path string, argv, env []string) error
 	// Spawn runs claude as a child with the inherited terminal. started gets its pid. signaled is
-	// true when it, or ccma, was stopped by a signal.
+	// true when it, or this process, was stopped by a signal.
 	Spawn func(s SpawnSpec, started func(pid int)) (code int, signaled bool, err error)
 	// Run runs a child process to completion.
 	Run func(RunSpec) error

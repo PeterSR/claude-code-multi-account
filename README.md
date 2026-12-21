@@ -1,10 +1,10 @@
-# ccma
+# claude-code-multi-account
 
-`ccma` switches Claude Code accounts that are stored by the
+Switches Claude Code accounts that are stored by the
 [claude-code-multi-account spec](https://github.com/PeterSR/claude-code-multi-account-spec).
 Real accounts live in `~/.claude-<name>`. `~/.claude` and `~/.claude.json` are links to the active
 one (the spec's "slot"), so plain `claude`, IDE extensions and the desktop app follow a switch.
-Linux only for now. The working name `ccma` is provisional. See [DESIGN.md](DESIGN.md).
+Linux only for now. The command is `ccma`. See [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -42,7 +42,7 @@ A directory can have its own account: `ccma claim personal ~/dev/personal`. Belo
 (with the shim) plain `claude` use that account, whatever is active. Anywhere else they use the
 active one. `ccma which` tells you the answer and the reason. For an order of preference, put a
 `.claude-code-multi-account` file with `work, personal` in the directory; such files are ignored
-inside git working trees unless `CCMA_TRUST_REPO_MARKERS=1`, so a cloned repository cannot pick your
+inside git working trees unless `CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS=1`, so a cloned repository cannot pick your
 account.
 
 ## When an account runs out
@@ -53,7 +53,7 @@ pool, else another logged-in account. Moving to another organization always asks
 may be able to read the history.
 
 After a plain `claude`, run `ccma continue` in the same directory. A limit never stops you from
-starting an account, since extra usage may apply; ccma only prefers another when you gave it a
+starting an account, since extra usage may apply; the tool only prefers another when you gave it a
 choice.
 
 ## Safety model
@@ -63,7 +63,7 @@ choice.
   unreadable environment). `--stop` sends SIGTERM, waits up to 30 s and never sends SIGKILL.
 - Processes started by `ccma exec` or `ccma run` are pinned to an account directory and are not
   affected by a switch.
-- `use` and `setup` refuse when an ancestor of the `ccma` process is such a process, and never
+- `use` and `setup` refuse when an ancestor of the command is such a process, and never
   signal an ancestor.
 - `setup` refuses while any Claude Code process of the user runs, backs up the files it rewrites,
   and never reads or copies credentials.
@@ -75,7 +75,7 @@ choice.
 The numbers come from what Claude Code caches, or from any tool that publishes usage as the spec
 describes. `ccma limits set` records one by hand.
 
-To also record limits during a session, or in sessions `ccma` did not start, add either or both of
+To also record limits during a session, or in sessions `ccma run` did not start, add either or both of
 these to settings.json. They are independent of each other:
 
     "statusLine": {"type": "command", "command": "ccma limits statusline -- my-statusline"},

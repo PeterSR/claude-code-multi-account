@@ -15,7 +15,7 @@ func bindFixture(t *testing.T) *fixture {
 	f := useFixture(t)
 	realClaude(t, f)
 	must(t, os.MkdirAll(f.e.Cwd, 0o755))
-	f.e.Vars["CCMA_TRUST_REPO_MARKERS"] = "1" // the temp directory may be below a .git
+	f.e.Vars["CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS"] = "1" // the temp directory may be below a .git
 	return f
 }
 
@@ -211,7 +211,7 @@ func TestContinueCommand(t *testing.T) {
 
 func TestMarkerInRepositoryIsIgnored(t *testing.T) {
 	f := bindFixture(t)
-	delete(f.e.Vars, "CCMA_TRUST_REPO_MARKERS")
+	delete(f.e.Vars, "CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS")
 	must(t, os.MkdirAll(filepath.Join(f.e.Cwd, ".git"), 0o755))
 	f.write("proj/.claude-code-multi-account", "personal\n")
 	if f.run("exec"); f.ranAs() != "work" {

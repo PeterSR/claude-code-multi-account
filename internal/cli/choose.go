@@ -20,10 +20,10 @@ type choice struct {
 	warning    string
 }
 
-// resolveOptions are for launches by ccma: a shell hook's own export is recomputed, and account
+// resolveOptions are for launches by this tool: a shell hook's own export is recomputed, and account
 // files in git working trees count only when the user opts in.
 func (e *Env) resolveOptions() ma.ResolveOptions {
-	return ma.ResolveOptions{IgnoreHookEnv: true, TrustRepoMarkers: e.Vars["CCMA_TRUST_REPO_MARKERS"] == "1"}
+	return ma.ResolveOptions{IgnoreHookEnv: true, TrustRepoMarkers: e.Vars["CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS"] == "1"}
 }
 
 // choose applies the spec's addressing (A4) to the current directory: environment, claims and

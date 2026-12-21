@@ -32,7 +32,7 @@ type CProc struct {
 	Class Class
 	// Why explains a Blocker.
 	Why string
-	// Ancestor is true when the process is a parent (at any depth) of this ccma process.
+	// Ancestor is true when the process is a parent (at any depth) of this process.
 	Ancestor bool
 }
 

@@ -10,7 +10,7 @@ import (
 // maxHops bounds how often one `ccma run` carries on to another account.
 const maxHops = 10
 
-// SpawnSpec describes a claude that ccma waits for.
+// SpawnSpec describes a claude that this tool waits for.
 type SpawnSpec struct {
 	Path string
 	Argv []string

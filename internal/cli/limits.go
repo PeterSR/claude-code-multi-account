@@ -91,7 +91,7 @@ func (e *Env) recordFor(name string, entries []ma.LimitEntry) {
 		known = r.Limits
 	}
 	for _, en := range entries {
-		en.UpdatedBy = "ccma"
+		en.UpdatedBy = "claude-code-multi-account"
 		if alreadyRecorded(known, en) {
 			continue
 		}
@@ -235,7 +235,7 @@ func limitsSet(e *Env, args []string) int {
 	if window == "" {
 		window = "manual"
 	}
-	if _, err := ma.MarkLimited(e.Inputs(), p.Pos[0], ma.LimitEntry{Window: window, Model: modelFlag(p), Until: until, Reason: "manual", UpdatedBy: "ccma"}); err != nil {
+	if _, err := ma.MarkLimited(e.Inputs(), p.Pos[0], ma.LimitEntry{Window: window, Model: modelFlag(p), Until: until, Reason: "manual", UpdatedBy: "claude-code-multi-account"}); err != nil {
 		return e.fail(err)
 	}
 	e.printf("%s is limited until %s", p.Pos[0], e.when(until))

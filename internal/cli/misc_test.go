@@ -204,7 +204,7 @@ func TestShimOutput(t *testing.T) {
 		t.Fatal(code)
 	}
 	contains(t, f.out.String(), `claude() { command ccma exec -- "$@"; }`, "function claude", "command ccma exec -- $argv",
-		f.home+"/.local/share/ccma/bin", "exec ccma exec", "never overwrite", f.home+"/real/claude")
+		f.home+"/.local/share/claude-code-multi-account/bin", "exec ccma exec", "never overwrite", f.home+"/real/claude")
 	if strings.Contains(f.out.String(), "\u2014") {
 		t.Fatal("em dash")
 	}

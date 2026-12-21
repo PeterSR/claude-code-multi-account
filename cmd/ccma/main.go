@@ -55,7 +55,7 @@ func main() {
 	os.Exit(cli.Run(e, os.Args[1:]))
 }
 
-// passThrough runs the user's own status line command when ccma cannot set itself up, so a broken
+// passThrough runs the user's own status line command when this tool cannot set itself up, so a broken
 // environment never blanks the status line. It always returns 0.
 func passThrough(args []string) int {
 	fmt.Fprintln(os.Stderr, "ccma: cannot set up, running the status line command unwrapped")

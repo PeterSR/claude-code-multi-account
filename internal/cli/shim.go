@@ -5,14 +5,14 @@ import (
 	"strings"
 )
 
-// shimDir is the directory holding the PATH wrapper: $XDG_DATA_HOME/ccma/bin, else
-// ~/.local/share/ccma/bin.
+// shimDir is the directory holding the PATH wrapper: $XDG_DATA_HOME/claude-code-multi-account/bin, else
+// ~/.local/share/claude-code-multi-account/bin.
 func (e *Env) shimDir() string {
 	base := e.Vars["XDG_DATA_HOME"]
 	if base == "" || !filepath.IsAbs(base) {
 		base = filepath.Join(e.Home, ".local", "share")
 	}
-	return filepath.Join(base, "ccma", "bin")
+	return filepath.Join(base, "claude-code-multi-account", "bin")
 }
 
 func cmdShim(e *Env, args []string) int {

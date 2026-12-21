@@ -111,7 +111,7 @@ func writeFileAtomicSync(path string, data []byte, sync bool) error {
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".ccma-tmp-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".claude-code-multi-account-tmp-*")
 	if err != nil {
 		return err
 	}

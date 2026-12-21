@@ -49,7 +49,7 @@ func TestStatuslineRecordsLimitAndPassesThrough(t *testing.T) {
 		t.Fatalf("ran %+v", f.ran)
 	}
 	ls := limitsOf(t, f, "personal")
-	if len(ls) != 1 || ls[0].Window != "five_hour" || ls[0].Until != "2026-12-21T13:00:00Z" || *ls[0].UpdatedBy != "ccma" {
+	if len(ls) != 1 || ls[0].Window != "five_hour" || ls[0].Until != "2026-12-21T13:00:00Z" || *ls[0].UpdatedBy != "claude-code-multi-account" {
 		t.Fatalf("limits %+v", ls)
 	}
 	if len(limitsOf(t, f, "work")) != 0 {

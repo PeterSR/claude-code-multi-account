@@ -18,11 +18,11 @@ const scanLimit = 64 << 10
 var execInvocationRe = regexp.MustCompile(`ccma["']?\s+exec`)
 
 // findClaude locates the real claude on PATH, skipping this binary, anything that resolves to it,
-// anything named ccma and any ccma wrapper script. When CCMA_EXEC=1 is already set (this process
+// anything named ccma and any ccma wrapper script. When CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1 is already set (this process
 // was started by an earlier ccma exec) it is strict: only a real Claude Code binary qualifies, so
 // a wrapper that this check cannot recognise cannot start a loop.
 func (e *Env) findClaude() (string, error) {
-	strict := e.Vars["CCMA_EXEC"] == "1"
+	strict := e.Vars["CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC"] == "1"
 	self := e.Executable
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
@@ -49,7 +49,7 @@ func (e *Env) findClaude() (string, error) {
 		return cand, nil
 	}
 	if strict {
-		return "", errors.New("no real claude found on PATH (CCMA_EXEC=1: wrappers that call ccma are skipped)")
+		return "", errors.New("no real claude found on PATH (CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1: wrappers that call ccma are skipped)")
 	}
 	return "", errors.New("no claude found on PATH")
 }
@@ -103,7 +103,7 @@ func (e *Env) claudeCommand(set map[string]string, unset []string, args []string
 	if err != nil {
 		return "", nil, nil, err
 	}
-	child := map[string]string{"CCMA_EXEC": "1"}
+	child := map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC": "1"}
 	for k, v := range set {
 		child[k] = v
 	}
@@ -137,7 +137,7 @@ func cmdExec(e *Env, args []string) int {
 		return e.fail(err)
 	}
 	if c.name == "" || (!c.bound && c.name == ma.DefaultName) {
-		return e.execClaude(nil, nil, p.Rest) // no slot and no binding: exactly as without ccma
+		return e.execClaude(nil, nil, p.Rest) // no slot and no binding: exactly as without this tool
 	}
 	env, err := ma.Env(e.Inputs(), c.name, ma.EnvOptions{})
 	if err != nil {

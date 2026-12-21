@@ -76,7 +76,7 @@ func TestSetupFullFlow(t *testing.T) {
 		t.Error("credentials changed")
 	}
 	// backups hold the originals
-	bk, _ := filepath.Glob(acct + "/.ccma-backup-*")
+	bk, _ := filepath.Glob(acct + "/.claude-code-multi-account-backup-*")
 	if len(bk) != 1 || !strings.HasSuffix(bk[0], "20261221T120000Z") {
 		t.Fatalf("backup dirs %v", bk)
 	}
@@ -136,7 +136,7 @@ func TestSetupRefusals(t *testing.T) {
 		if f.slotName() != "(unmanaged)" {
 			t.Fatal("slot changed")
 		}
-		if m, _ := filepath.Glob(f.home + "/.claude/.ccma-backup-*"); len(m) != 0 {
+		if m, _ := filepath.Glob(f.home + "/.claude/.claude-code-multi-account-backup-*"); len(m) != 0 {
 			t.Fatal("backup made despite refusal")
 		}
 	})

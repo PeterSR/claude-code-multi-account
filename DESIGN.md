@@ -1,13 +1,14 @@
-# ccma: design
+# claude-code-multi-account: design
 
-`ccma` is a switcher for Claude Code accounts stored by the claude-code-multi-account spec
+This is a switcher for Claude Code accounts stored by the claude-code-multi-account spec
 (github.com/PeterSR/claude-code-multi-account-spec). Real accounts live in `~/.claude-<name>`, and
 `~/.claude` plus `~/.claude.json` are links to the active one (spec B7, the slot), so plain
 `claude`, IDE extensions, the desktop app and anything else that assumes `~/.claude` follow a
 switch. A launcher sits beside it for running another account side by side. Linux only for now
 (on macOS the login is a keychain item that does not follow the link; Windows B7 has not been run).
 
-The working name `ccma` is provisional; the repository and Go module keep the full name.
+Only the binary is called `ccma`. Everything else (repository, Go module, files, directories,
+environment variables, the name written into state files) uses the full name.
 
 ## Safety model
 
@@ -30,7 +31,7 @@ account, and a token refresh would write one login into the other account's `.cr
   `Activate`/`Adopt` as `exemptPids`, so the library's own session check (B3) only stops on
   sessions that really follow the slot. A process whose environ cannot be read is a blocker.
 - **Never kill yourself.** `use` and `setup` walk their own parent chain. If an ancestor is a
-  blocker they refuse (switching would pull the rug from under the session running `ccma`), and
+  blocker they refuse (switching would pull the rug from under the session running the command), and
   they never signal an ancestor. The chain is walked through unfiltered `/proc/<pid>/stat` reads, not
   the user-filtered process table; if it cannot be followed to pid 1 (a read error), `use` and
   `setup` refuse.
@@ -91,7 +92,7 @@ binding that cannot be resolved is an error and nothing starts.
 2. Report pre-0.3 spec names found (`~/.claude-account`, `.multi-account.json` in accounts,
    `CLAUDE_MULTI_ACCOUNT` in the environment), since the libraries ignore them now.
 3. Back up `~/.claude/plugins/*.json`, `~/.claude/settings.json` and `~/.claude.json` into
-   `~/.claude/.ccma-backup-<timestamp>/`. A backup folder left by an earlier attempt that stopped
+   `~/.claude/.claude-code-multi-account-backup-<timestamp>/`. A backup folder left by an earlier attempt that stopped
    before Adopt is reused.
 4. Spec B7 `Adopt(name)`. A refusal here leaves nothing changed but the backup.
 5. In the adopted account's copies of those files, rewrite every occurrence of `<home>/.claude/` (with the slash, so `<home>/.claude-other/` is left
@@ -114,9 +115,9 @@ Other behaviour fixed during implementation:
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`; that variable alone would make a process follow the slot's
   login.
 - `use` has no `--yes`: stopping processes needs `--stop` or an interactive yes, and there is no other question.
-- Shim loops: `exec` sets `CCMA_EXEC=1` in the child's environment. A wrapper is recognised by
+- Shim loops: `exec` sets `CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1` in the child's environment. A wrapper is recognised by
   `ccma exec` text or the absolute path of this executable in its first 64 KiB. When `exec` itself
-  starts with `CCMA_EXEC=1`, it is strict: only a binary (or a node script) that does not mention
+  starts with `CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1`, it is strict: only a binary (or a node script) that does not mention
   `ccma` and `exec` is accepted, otherwise it exits 127 with a message instead of looping.
 - `limits statusline` runs the user's command first and prints its output, then records limits with a
   200 ms lock wait, skipping an entry that is already there (same window, model, until). Nothing is

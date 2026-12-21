@@ -64,18 +64,18 @@ func TestSetupUndoTextAndBackupReuse(t *testing.T) {
 	f := setupFixture(t)
 	h := f.home
 	// an earlier attempt left a backup folder
-	must(t, os.MkdirAll(h+"/.claude/.ccma-backup-20200101T000000Z", 0o700))
+	must(t, os.MkdirAll(h+"/.claude/.claude-code-multi-account-backup-20200101T000000Z", 0o700))
 	if code := f.run("setup", "main", "--yes"); code != 0 {
 		t.Fatalf("code %d %s", code, f.errb)
 	}
-	bk, _ := filepath.Glob(h + "/.claude-main/.ccma-backup-*")
+	bk, _ := filepath.Glob(h + "/.claude-main/.claude-code-multi-account-backup-*")
 	if len(bk) != 1 || !strings.HasSuffix(bk[0], "20200101T000000Z") {
 		t.Fatalf("backups %v", bk)
 	}
 	if _, err := os.Stat(bk[0] + "/settings.json"); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, f.out.String(), h+"/.claude-main/.ccma-backup-20200101T000000Z", "~/.claude/.ccma-backup-20200101T000000Z", "repointed links")
+	contains(t, f.out.String(), h+"/.claude-main/.claude-code-multi-account-backup-20200101T000000Z", "~/.claude/.claude-code-multi-account-backup-20200101T000000Z", "repointed links")
 }
 
 func TestExecLoopWithWrapperByAbsolutePath(t *testing.T) {
@@ -94,8 +94,8 @@ func TestExecLoopWithWrapperByAbsolutePath(t *testing.T) {
 	if len(f.execd) != 1 || f.execd[0].path != real {
 		t.Fatalf("execd %+v", f.execd)
 	}
-	if envMap(f.execd[0].env)["CCMA_EXEC"] != "1" {
-		t.Fatal("CCMA_EXEC not set for the child")
+	if envMap(f.execd[0].env)["CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC"] != "1" {
+		t.Fatal("CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC not set for the child")
 	}
 	// only the wrapper: no loop
 	f.e.Vars["PATH"] = wrapDir
@@ -121,7 +121,7 @@ func TestExecStrictWhenCcmaExecSet(t *testing.T) {
 	must(t, os.MkdirAll(node, 0o755))
 	must(t, os.WriteFile(filepath.Join(node, "claude"), []byte("#!/usr/bin/env node\nconsole.log(1)\n"), 0o755))
 	must(t, os.WriteFile(filepath.Join(realDir, "claude"), []byte("\x7fELFreal"), 0o755))
-	f.e.Vars["CCMA_EXEC"] = "1"
+	f.e.Vars["CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC"] = "1"
 	f.e.Vars["PATH"] = wrapDir + ":" + other + ":" + realDir
 	f.run("exec")
 	if len(f.execd) != 1 || f.execd[0].path != filepath.Join(realDir, "claude") {
@@ -138,7 +138,7 @@ func TestExecStrictWhenCcmaExecSet(t *testing.T) {
 	if code := f.run("exec"); code != 127 || len(f.execd) != 0 {
 		t.Fatalf("code %d", code)
 	}
-	contains(t, f.errb.String(), "CCMA_EXEC=1")
+	contains(t, f.errb.String(), "CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1")
 }
 
 func TestWrapperDetectionReadsPast1KiB(t *testing.T) {
