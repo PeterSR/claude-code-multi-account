@@ -51,7 +51,9 @@ func (e *Env) supervise(l launch) int {
 		if signaled || hop >= maxHops {
 			return code // stopped from outside: never start another one
 		}
-		e.recordFor(l.account, e.usageLimits(l.account))
+		if u, err := ma.Usage(e.Inputs(), l.account); err == nil {
+			e.recordFor(l.account, ma.LimitFromUsage(u, e.Clock.Now()))
+		}
 		until := e.limitedUntil(l.account)
 		if until.IsZero() || wasLimited {
 			return code // not limited, or the user already chose to run it while limited
@@ -206,33 +208,6 @@ func (w *sessionWatch) stop() string {
 		<-w.done
 	}
 	return w.id
-}
-
-// usageLimits turns the usage Claude Code cached for the account into limit entries. A stale cache
-// or a window without a coming reset gives nothing.
-func (e *Env) usageLimits(account string) []ma.LimitEntry {
-	u, err := ma.Usage(e.Inputs(), account)
-	if err != nil || u == nil || u.Stale {
-		return nil
-	}
-	var out []ma.LimitEntry
-	for key, w := range u.Windows {
-		if w.Utilization == nil || *w.Utilization < 100 || w.ResetsAt == nil {
-			continue
-		}
-		until, err := time.Parse(time.RFC3339Nano, *w.ResetsAt)
-		if err != nil || !until.After(e.Clock.Now()) {
-			continue
-		}
-		en := ma.LimitEntry{Window: key, Until: until.UTC().Truncate(time.Second), Reason: "rate_limit"}
-		if model, ok := strings.CutPrefix(key, "seven_day_"); ok && (model == "opus" || model == "sonnet") {
-			en.Window, en.Model = "seven_day", &model
-		} else if key != "five_hour" && key != "seven_day" {
-			continue // not a limit on Claude Code itself
-		}
-		out = append(out, en)
-	}
-	return out
 }
 
 // printMode reports a run that has no conversation to carry on.
