@@ -8,10 +8,10 @@ Linux only for now. The command is `ccma`. See [DESIGN.md](DESIGN.md).
 
 ## Install
 
-`go install ...@latest` does not work yet: the module uses a local `replace` directive for the spec
-library until that is tagged. Build from a clone that sits beside the spec repository:
+    go install github.com/PeterSR/claude-code-multi-account/cmd/ccma@latest
 
-    git clone https://github.com/PeterSR/claude-code-multi-account-spec
+Or build from a clone:
+
     git clone https://github.com/PeterSR/claude-code-multi-account
     cd claude-code-multi-account && go build -o ccma ./cmd/ccma
 

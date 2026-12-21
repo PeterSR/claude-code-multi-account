@@ -131,5 +131,5 @@ Other behaviour fixed during implementation:
   (process table: interface plus `/proc` implementation), `internal/cli` (commands, taking an
   environment struct with home, env, stdin/stdout, process table and clock so tests can fake all of
   it).
-- Depends on the spec's Go library through a `replace` directive until the spec is tagged.
+- Depends on the spec's Go library, `github.com/PeterSR/claude-code-multi-account-spec/go`.
 - Standard library only besides the spec library.
