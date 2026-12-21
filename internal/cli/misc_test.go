@@ -213,7 +213,9 @@ func TestMoveWiring(t *testing.T) {
 func TestShimOutput(t *testing.T) {
 	f := newFixture(t)
 	realClaude(t, f)
-	f.e.Platform = ma.PlatformLinux // PowerShell has its own text, see TestFindClaudeOnWindows
+	if hostPlatform == ma.PlatformWin32 {
+		t.Skip("PowerShell has its own text, see TestFindClaudeOnWindows")
+	}
 	if code := f.run("shim"); code != 0 {
 		t.Fatal(code)
 	}
@@ -260,7 +262,7 @@ func TestMoveSameOrg(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.home, ".claude-personal/projects", slugOf(filepath.Join(f.home, "proj")), id+".jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	hops, err := os.ReadDir(filepath.Join(f.home, ".local/state/claude-code-multi-account/hops"))
+	hops, err := os.ReadDir(filepath.Join(ma.OSDirs(f.e.Inputs()).State, "hops"))
 	if err != nil || len(hops) != 1 {
 		t.Fatalf("hops %v %v", hops, err)
 	}

@@ -131,7 +131,7 @@ func TestStatuslineIgnoresLimitsOfAnotherCredential(t *testing.T) {
 func TestLimitCountsForEveryDirectoryOfTheLogin(t *testing.T) {
 	f := limitsFixture(t)
 	f.write(".claude-twin/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-personal","organizationUuid":"org-personal"}}`)
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/.claude-twin"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-twin")
 	f.e.Stdin = strings.NewReader(limitedPayload("s", 100, 3600))
 	f.run("limits", "statusline")
 	if f.e.limitedUntil("personal", "").IsZero() || !f.e.limitedUntil("work", "").IsZero() {

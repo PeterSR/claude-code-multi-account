@@ -22,7 +22,7 @@ func limitedPayload(sid string, pct float64, resetsIn int64) string {
 
 func limitsFixture(t *testing.T) *fixture {
 	f := useFixture(t)
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/.claude-personal"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-personal")
 	f.e.Vars["XDG_STATE_HOME"] = f.home + "/state"
 	return f
 }
@@ -55,7 +55,7 @@ func TestStatuslineRecordsLimitAndPassesThrough(t *testing.T) {
 	if len(limitsOf(t, f, "work")) != 0 {
 		t.Fatal("wrong account marked")
 	}
-	must(t, filepath.WalkDir(filepath.Join(f.home, "state"), func(p string, d os.DirEntry, err error) error {
+	must(t, filepath.WalkDir(ma.OSDirs(f.e.Inputs()).State, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}

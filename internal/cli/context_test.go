@@ -30,7 +30,7 @@ func hookContext(t *testing.T, f *fixture, event, transcript string) string {
 
 func TestContextNamesTheAccounts(t *testing.T) {
 	f := useFixture(t)
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/.claude-personal"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-personal")
 	for _, event := range []string{"SessionStart", "SubagentStart"} {
 		s := hookContext(t, f, event, f.home+"/.claude-personal/projects/-x/id.jsonl")
 		contains(t, s, `runs on the account "personal"`, "are in ~/.claude-personal.", "Other accounts: work (~/.claude-work).")
@@ -68,7 +68,7 @@ func TestContextSilent(t *testing.T) {
 	}
 	// it cannot be told which account this is
 	f = useFixture(t)
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/.claude-work"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-work")
 	if s := hookContext(t, f, "SessionStart", f.home+"/.claude-personal/projects/-x/id.jsonl"); s != "" {
 		t.Errorf("disagreement: %s", s)
 	}
@@ -81,13 +81,13 @@ func TestContextSilent(t *testing.T) {
 func TestContextForeignDirectory(t *testing.T) {
 	f := useFixture(t)
 	f.write("other/x", "")
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/other"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, "other")
 	contains(t, hookContext(t, f, "SessionStart", ""), "runs in ~/other, which is not one of the named accounts", "personal (", "work (")
 }
 
 func TestContextPointsToTheSkillOnlyWhenInstalled(t *testing.T) {
 	f := useFixture(t)
-	f.e.Vars["CLAUDE_CONFIG_DIR"] = f.home + "/.claude-personal"
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-personal")
 	f.e.Vars["CLAUDE_PLUGIN_ROOT"] = f.home + "/plugin" // a plugin without the skill
 	f.write(".claude-work/skills/claude-code-accounts/SKILL.md", "x")
 	if s := hookContext(t, f, "SessionStart", ""); strings.Contains(s, "skill") {

@@ -100,7 +100,7 @@ func TestSetupFullFlow(t *testing.T) {
 	if tgt, _ := os.Readlink(h + "/.claude-other/skills/shared"); !same(tgt, acct+"/skills/shared") {
 		t.Errorf("link target %s", tgt)
 	}
-	if tgt, _ := os.Readlink(h + "/.claude-other/skills/elsewhere"); tgt != "/elsewhere/skill" {
+	if tgt, _ := os.Readlink(h + "/.claude-other/skills/elsewhere"); !same(tgt, "/elsewhere/skill") {
 		t.Errorf("foreign link changed: %s", tgt)
 	}
 	contains(t, f.out.String(), "adopted", "ccma shim", "undo")

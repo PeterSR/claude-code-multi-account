@@ -19,7 +19,7 @@ func TestResumeWhereItIs(t *testing.T) {
 			t.Fatalf("%s%s", f.out, f.errb)
 		}
 		r := (*runs)[0]
-		if got := strings.Join(r.Argv[1:], " "); got != "--resume "+id+" --model opus" || r.Dir != filepath.Join(f.home, "proj") {
+		if got := strings.Join(r.Argv[1:], " "); got != "--resume "+id+" --model opus" || !same(r.Dir, filepath.Join(f.home, "proj")) {
 			t.Errorf("%q in %q", got, r.Dir)
 		}
 		if envMap(r.Env)["CLAUDE_CODE_MULTI_ACCOUNT"] != "work" {

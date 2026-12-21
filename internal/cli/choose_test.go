@@ -131,7 +131,7 @@ func TestRunContinuesOnNextAccount(t *testing.T) {
 		t.Fatalf("code %d, runs %d: %s", code, len(*runs), f.errb.String())
 	}
 	second := (*runs)[1]
-	if envMap(second.Env)["CLAUDE_CODE_MULTI_ACCOUNT"] != "personal" || second.Dir != f.e.Cwd {
+	if envMap(second.Env)["CLAUDE_CODE_MULTI_ACCOUNT"] != "personal" || !same(second.Dir, f.e.Cwd) {
 		t.Fatalf("%+v", second)
 	}
 	if got := second.Argv; len(got) != 4 || got[1] != "--resume" || got[2] != id || got[3] != "--allow-account-switch" {

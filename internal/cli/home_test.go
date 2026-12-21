@@ -92,11 +92,10 @@ func TestAmbiguousAccount(t *testing.T) {
 
 func TestRenameRefusedWhileTheNameIsInUse(t *testing.T) {
 	f := managedFixture(t)
-	f.e.Platform = hostPlatform // only a link can be in use
-	link := filepath.Join(f.home, ".claude-work")
-	if _, err := os.Lstat(link); err != nil {
-		must(t, os.Symlink(f.dir("work"), link))
+	if f.e.Platform == ma.PlatformDarwin {
+		f.ok("alias", "add", "work", "work", "--link", "--yes") // only a link can be in use
 	}
+	link := filepath.Join(f.home, ".claude-work")
 	f.table.add(300, 1, "claude", map[string]string{"CLAUDE_CONFIG_DIR": f.dir("work")})
 	f.table.add(301, 1, "claude", map[string]string{"CLAUDE_CONFIG_DIR": link})
 	f.refused([]string{"alias", "rename", "work", "x"}, "in use", "pid 301")
@@ -205,6 +204,9 @@ func TestStatusShowsNamesAndHomes(t *testing.T) {
 }
 
 func TestMacLinkIsAskedFor(t *testing.T) {
+	if hostPlatform == ma.PlatformWin32 {
+		t.Skip("needs paths that macOS can have")
+	}
 	f := newFixture(t)
 	f.e.Platform = ma.PlatformDarwin
 	f.ok("create", "work")
