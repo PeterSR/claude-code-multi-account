@@ -65,6 +65,7 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma limits statusline [-- cmd args]` | Optional status line wrapper: runs the user's own status line command with the same stdin, prints its output, then records limits for the session's account. |
 | `ccma limits set <account> --until WHEN`, `ccma limits clear <account>` | Record or forget limits by hand (B5). |
 | `ccma limits hook` | Optional `StopFailure` hook: on a `rate_limit` error, records what the account's usage says (spec B2). |
+| `ccma context [hook]` | What Claude should know about the accounts. `hook` is the `SessionStart` and `SubagentStart` hook of the plugin. See below. |
 
 ### The directory's choice
 
@@ -89,6 +90,21 @@ binding that cannot be resolved is an error and nothing starts.
 - Next account: the directory's list or pool when the current account is part of it, else every
   other logged-in account in name order.
 - Shim launches are a plain exec with no parent left to make an offer; `ccma continue` covers them.
+
+### The session's account and the plugin
+
+- Which account a running session uses is not the directory's choice: `claude` obeys only
+  `CLAUDE_CONFIG_DIR`. `context`, `limits hook` and `limits statusline` therefore ignore claims, markers
+  and `CLAUDE_CODE_MULTI_ACCOUNT`.
+- Claude Code can remove `CLAUDE_CONFIG_DIR` from the environment of its children
+  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). The `transcript_path` it gives to hooks lies in the config directory
+  and is used then. When the two disagree nothing is said or recorded.
+- The text holds names and paths. No emails or organizations, which Claude does not need, and no limits,
+  which would soon be old. With one account there is no text.
+- It names the skill only when it is installed: in the plugin that runs the hook, else in `skills/` of the
+  session's config directory.
+- The plugin (`plugin/`) is called `multi-account-for-claude-code`, since Claude Code reserves plugin names that
+  start with `claude-`. Its hooks stay silent when `ccma` is missing or too old.
 
 ### setup
 
@@ -137,5 +153,6 @@ Other behaviour fixed during implementation:
   (process table: interface plus `/proc` implementation), `internal/cli` (commands, taking an
   environment struct with home, env, stdin/stdout, process table and clock so tests can fake all of
   it).
+- `plugin/` is the Claude Code plugin (hooks and skill), `.claude-plugin/marketplace.json` lists it.
 - Depends on the spec's Go library, `github.com/PeterSR/claude-code-multi-account-spec/go`.
 - Standard library only besides the spec library.

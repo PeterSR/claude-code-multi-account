@@ -1,0 +1,12 @@
+{
+  "name": "claude-code-multi-account",
+  "description": "The Claude Code plugin of the ccma account switcher",
+  "owner": { "name": "Peter Severin Rasmussen" },
+  "plugins": [
+    {
+      "name": "multi-account-for-claude-code",
+      "source": "./plugin",
+      "description": "Tells Claude which account a session runs on and which others there are, and records rate limits"
+    }
+  ]
+}

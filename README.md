@@ -32,9 +32,22 @@ Or build from a clone:
     ccma limits set|clear <account>      record a limit by hand (--until 5h, 2d or a time), or forget limits
     ccma limits statusline [-- cmd args] status line wrapper that records rate limits
     ccma limits hook                     StopFailure hook that records rate limits
+    ccma context                         what the plugin tells Claude about your accounts
 
 Run `ccma shim` after `setup`, so a plain `claude` pins itself to the account that is active when
 it starts.
+
+## Tell Claude about your accounts
+
+Claude does not know that you have several accounts, so it looks for everything in `~/.claude`. The
+plugin in this repository tells it, at the start of every session and subagent, which account it runs
+on and which others there are. It also adds a skill for working across accounts, such as finding a
+conversation from another one, and records rate limits (see [Limits](#limits)). In a session:
+
+    /plugin install multi-account-for-claude-code --marketplace PeterSR/claude-code-multi-account
+
+Plugins belong to an account, so do this once in each. `ccma` must be on the `PATH`. `ccma context`
+shows the text: names and paths, never emails or organizations. With one account there is none.
 
 ## Which account runs
 
@@ -82,7 +95,7 @@ limit one model by itself. `ccma status` shows such a limit by Claude Code's sho
 such as an API key, replaces the login.
 
 To also record limits during a session, or in sessions `ccma run` did not start, add either or both of
-these to settings.json. They are independent of each other:
+these to settings.json. They are independent of each other, and the plugin already has the second:
 
     "statusLine": {"type": "command", "command": "ccma limits statusline -- my-statusline"},
     "hooks": {"StopFailure": [{"hooks": [{"type": "command", "command": "ccma limits hook"}]}]}

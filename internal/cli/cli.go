@@ -20,6 +20,7 @@ commands:
   limits set|clear <account>           record a limit by hand, or forget limits
   limits statusline [-- cmd args]      status line wrapper that records rate limits
   limits hook                          StopFailure hook that records rate limits
+  context [hook]                       what Claude should know about the accounts; hook adds it to a session
 `
 
 // Run dispatches a command line (without the program name) and returns the exit code.
@@ -59,6 +60,8 @@ func Run(e *Env, args []string) int {
 		return cmdSessions(e, rest)
 	case "move":
 		return cmdMove(e, rest)
+	case "context":
+		return cmdContext(e, rest)
 	case "limits":
 		return cmdLimits(e, rest)
 	}

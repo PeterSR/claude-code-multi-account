@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "ccma context hook 2>/dev/null || true", "timeout": 10 }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "ccma context hook 2>/dev/null || true", "timeout": 10 }] }
+    ],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "command": "ccma limits hook 2>/dev/null || true", "timeout": 10 }] }
+    ]
+  }
+}
