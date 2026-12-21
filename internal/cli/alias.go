@@ -77,8 +77,9 @@ func (e *Env) releaseName(name, question string, yes bool) bool {
 	}
 	var using []CProc
 	for _, p := range procs {
-		if p.Unreadable || strings.EqualFold(p.ConfigDir, link) {
-			p.Why = "runs with CLAUDE_CONFIG_DIR=" + link
+		relative := p.ConfigDir != "" && !filepath.IsAbs(p.ConfigDir)
+		if p.Unreadable || relative || sameEntry(p.ConfigDir, link) {
+			p.Why = "runs with CLAUDE_CONFIG_DIR=" + p.ConfigDir
 			if p.Unreadable {
 				p.Why = "may use " + link + " (its environment cannot be read)"
 			}

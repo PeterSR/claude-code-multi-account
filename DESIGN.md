@@ -23,7 +23,7 @@ account, and a token refresh would write one login into the other account's `.cr
 - **Finding blockers.** A process is a Claude Code process when its `argv[0]` base name is
   `claude`, or its `/proc/<pid>/exe` lies under a `claude/versions/` directory, or it is a `node`
   (or `node<digits>`) process with an argument that ends in `cli.js` or `cli.mjs` and contains
-  `@anthropic-ai/claude-code`. Any other mention of that string (an editor, grep, a shell) does not
+  `@anthropic-ai/claude-code` or `@anthropic-ai/claude-agent-sdk` (also run by `nodejs` or `bun`). Any other mention of that string (an editor, grep, a shell) does not
   count. Only the user's own processes are considered. It
   follows the slot (a blocker) when `/proc/<pid>/environ` has `CLAUDE_CONFIG_DIR` unset, empty, or
   lexically equal to `~/.claude`, or has `CLAUDE_SECURESTORAGE_CONFIG_DIR` defined as empty or
@@ -39,7 +39,8 @@ account, and a token refresh would write one login into the other account's `.cr
   blocker they refuse (switching would pull the rug from under the session running the command), and
   they never signal an ancestor. The chain is walked through unfiltered `/proc/<pid>/stat` reads, not
   the user-filtered process table; if it cannot be followed to pid 1 (a read error), `use` and
-  `setup` refuse.
+  `setup` refuse. They also refuse when `CLAUDECODE` says that they run in a session and none is among the ancestors, as in
+  a container.
 - **Stopping.** Blockers are stopped only with `--stop` (or after a yes at a prompt): SIGTERM, wait
   up to 30 s, rescan. Never SIGKILL. A respawned blocker makes `use` refuse. The rescan after the stop happens outside the library's
   lock; the library's own live-session check under the lock (B3, inside `Activate`) is the final
@@ -139,8 +140,8 @@ rewritten as in `setup`, and a slot that went through the old path is linked str
 2. Report pre-0.3 spec names found (`~/.claude-account`, `.multi-account.json` in accounts,
    `CLAUDE_MULTI_ACCOUNT` in the environment), since the libraries ignore them now.
 3. Back up `~/.claude/plugins/*.json`, `~/.claude/settings.json` and `~/.claude.json` into
-   `~/.claude/.claude-code-multi-account-backup-<timestamp>/`. A backup folder left by an earlier attempt that stopped
-   before Adopt is reused.
+   `~/.claude/.claude-code-multi-account-backup-<timestamp>/`. It is always a new folder, so an earlier backup is
+   never overwritten.
 4. Spec B7 `Adopt(name)`. A refusal here leaves nothing changed but the backup.
 5. In the adopted account's copies of those files, rewrite every occurrence of `<home>/.claude/` (with the slash, so `<home>/.claude-other/` is left
    alone) anywhere inside every JSON string value (never a key) to the path of the managed home, which no rename changes. That

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -48,6 +49,9 @@ func classify(home string, vars map[string]string) (Class, string) {
 		return Blocker, "environment unreadable"
 	}
 	slot := filepath.Join(home, ".claude")
+	if v := vars["CLAUDE_CONFIG_DIR"]; v != "" && !filepath.IsAbs(v) {
+		return Blocker, "CLAUDE_CONFIG_DIR is relative, so it can be ~/.claude"
+	}
 	cfg, has := vars["CLAUDE_CONFIG_DIR"]
 	if !has {
 		return Blocker, "CLAUDE_CONFIG_DIR unset"
@@ -55,14 +59,35 @@ func classify(home string, vars map[string]string) (Class, string) {
 	if cfg == "" {
 		return Blocker, "CLAUDE_CONFIG_DIR empty"
 	}
-	// without case, since most file systems of macOS and Windows have none
-	if strings.EqualFold(filepath.Clean(cfg), slot) {
+	if sameEntry(cfg, slot) {
 		return Blocker, "CLAUDE_CONFIG_DIR is ~/.claude"
 	}
-	if ss, has := vars["CLAUDE_SECURESTORAGE_CONFIG_DIR"]; has && (ss == "" || strings.EqualFold(filepath.Clean(ss), slot)) {
+	if ss, has := vars["CLAUDE_SECURESTORAGE_CONFIG_DIR"]; has && (ss == "" || !filepath.IsAbs(ss) || sameEntry(ss, slot)) {
 		return Blocker, "CLAUDE_SECURESTORAGE_CONFIG_DIR is empty or ~/.claude"
 	}
 	return Pinned, ""
+}
+
+// sameEntry says whether two paths name one entry of one directory, also when the directory is spelled
+// another way. The entry itself is not followed, since an account and the slot can be one directory. Case
+// is ignored: most file systems of macOS and Windows have none.
+func sameEntry(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	if !strings.EqualFold(filepath.Base(a), filepath.Base(b)) {
+		return false
+	}
+	return strings.EqualFold(parent(a), parent(b))
+}
+
+func parent(p string) string {
+	d := filepath.Dir(p)
+	if r, err := filepath.EvalSymlinks(d); err == nil {
+		return r
+	}
+	return d
 }
 
 // ancestors walks the parent chain of this process up to pid 1. With a table that can read any
@@ -112,8 +137,17 @@ func (e *Env) checkAncestry() error {
 	if err != nil {
 		return err
 	}
-	_, err = e.ancestors(all)
-	return err
+	anc, err := e.ancestors(all)
+	if err != nil || e.Vars["CLAUDECODE"] == "" {
+		return err
+	}
+	for _, p := range all {
+		if anc[p.PID] && proc.IsClaude(p) {
+			return nil // seen, so the callers judge it
+		}
+	}
+	// a container or another user can hide it
+	return errors.New("CLAUDECODE is set, but the Claude Code session it comes from cannot be found")
 }
 
 // ScanClaude lists the Claude Code processes of the user, classified, with ancestors of this

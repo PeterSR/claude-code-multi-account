@@ -54,7 +54,7 @@ An account has a fixed directory with a meaningless id, and names that lead to i
 
 `~/.claude-<name>` is a link to the directory, so scripts and other tools that use that path keep working. A
 directory `~/.claude-<name>` that you already have counts as an account as it is, but there the name is the
-directory. `ccma move-home <name>` moves it to a fixed place once, and leaves a link behind. It needs every Claude
+directory. `ccma move-home <name>` moves it to a fixed place once, and leaves a link behind (not on macOS). It needs every Claude
 Code session closed, for as long as the move takes: they write to that path at any time. Moving a conversation
 (`ccma move`) is something else, and needs only that conversation closed.
 

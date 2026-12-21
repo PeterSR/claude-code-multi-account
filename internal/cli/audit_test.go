@@ -62,22 +62,20 @@ func TestSetupDoesNotWriteThroughSymlink(t *testing.T) {
 	contains(t, f.errb.String(), "symbolic link", "settings.json")
 }
 
-func TestSetupUndoTextAndBackupReuse(t *testing.T) {
+func TestSetupUndoTextAndEarlierBackup(t *testing.T) {
 	f := setupFixture(t)
-	h := f.home
-	// an earlier attempt left a backup folder
-	must(t, os.MkdirAll(h+"/.claude/.claude-code-multi-account-backup-20200101T000000Z", 0o700))
-	if code := f.run("setup", "main", "--yes"); code != 0 {
-		t.Fatalf("code %d %s", code, f.errb)
+	old := ".claude-code-multi-account-backup-20200101T000000Z"
+	f.write(".claude/"+old+"/settings.json", "the original")
+	f.ok("setup", "main", "--yes")
+	dir := f.dir("main")
+	if b, _ := os.ReadFile(filepath.Join(dir, old, "settings.json")); string(b) != "the original" {
+		t.Fatalf("an earlier backup was overwritten: %s", b)
 	}
-	bk, _ := filepath.Glob(h + "/.claude-main/.claude-code-multi-account-backup-*")
-	if len(bk) != 1 || !strings.HasSuffix(bk[0], "20200101T000000Z") {
-		t.Fatalf("backups %v", bk)
-	}
-	if _, err := os.Stat(bk[0] + "/settings.json"); err != nil {
+	now := ".claude-code-multi-account-backup-20261221T120000Z"
+	if _, err := os.Stat(filepath.Join(dir, now, "settings.json")); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, f.out.String(), f.dir("main")+"/.claude-code-multi-account-backup-20200101T000000Z", "~/.claude/.claude-code-multi-account-backup-20200101T000000Z", "repointed links")
+	contains(t, f.out.String(), dir+"/"+now, "~/.claude/"+now, "repointed links")
 }
 
 func TestExecLoopWithWrapperByAbsolutePath(t *testing.T) {

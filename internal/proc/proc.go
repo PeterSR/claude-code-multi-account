@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ type Parenter interface {
 // executable lies under a claude/versions/ directory, or it is a node process running a cli.js or
 // cli.mjs of the @anthropic-ai/claude-code package.
 func IsClaude(p Proc) bool {
-	if len(p.Argv) > 0 && program(p.Argv[0]) == "claude" {
+	if len(p.Argv) > 0 && program(p.Argv[0]) == "claude" || p.Exe != "" && program(p.Exe) == "claude" {
 		return true
 	}
 	if strings.Contains(filepath.ToSlash(p.Exe), "/claude/versions/") {
@@ -52,7 +53,10 @@ func IsClaude(p Proc) bool {
 func program(arg0 string) string {
 	base := filepath.Base(arg0)
 	if len(base) > 4 && strings.EqualFold(base[len(base)-4:], ".exe") {
-		return strings.ToLower(base[:len(base)-4]) // names there have no case
+		return strings.ToLower(base[:len(base)-4])
+	}
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(base) // names there have no case
 	}
 	return base
 }
@@ -62,6 +66,9 @@ func isNodeCLI(argv []string) bool {
 		return false
 	}
 	rest, ok := strings.CutPrefix(program(argv[0]), "node")
+	if rest == "js" || program(argv[0]) == "bun" {
+		rest, ok = "", true
+	}
 	if !ok {
 		return false
 	}
@@ -71,11 +78,16 @@ func isNodeCLI(argv []string) bool {
 		}
 	}
 	for _, a := range argv[1:] {
-		if (strings.HasSuffix(a, "cli.js") || strings.HasSuffix(a, "cli.mjs")) && strings.Contains(filepath.ToSlash(a), "@anthropic-ai/claude-code") {
+		if (strings.HasSuffix(a, "cli.js") || strings.HasSuffix(a, "cli.mjs")) && sdkOrCLI(filepath.ToSlash(a)) {
 			return true
 		}
 	}
 	return false
+}
+
+// sdkOrCLI says whether a script is Claude Code from its own package or from that of the Agent SDK.
+func sdkOrCLI(path string) bool {
+	return strings.Contains(path, "@anthropic-ai/claude-code/") || strings.Contains(path, "@anthropic-ai/claude-agent-sdk/")
 }
 
 // ParseStatPPID returns the parent pid from the text of /proc/<pid>/stat. The command name is

@@ -85,8 +85,9 @@ func (e *Env) errorf(format string, a ...any) { fmt.Fprintf(e.Stderr, format+"\n
 var hints = map[string]string{
 	ma.CodeHomeNotManaged: "`ccma move-home <account>` gives it a fixed place. Then it can be renamed and have several names.",
 	ma.CodeLoginMismatch:  "Sign in to the right one with `ccma run <account>`, or accept this one with `ccma confirm <account>`.",
-	ma.CodeAliasConflict:  "Two directories have that name. `ccma status` shows both; rename or remove one of them.",
-	ma.CodeSlotState:      "`ccma use <account>` makes ~/.claude link straight to the account.",
+	ma.CodeAliasConflict: "A name file and another directory have the same name. Rename the directory, or delete the file of that name in " +
+		"~/.local/share/claude-code-multi-account/aliases.",
+	ma.CodeSlotState: "`ccma use <account>` makes ~/.claude link straight to the account.",
 }
 
 // fail prints an error and returns exit code 1.

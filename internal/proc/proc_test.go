@@ -119,6 +119,8 @@ func TestIsClaudeNodeCLI(t *testing.T) {
 	}{
 		{[]string{"node", "/x/node_modules/@anthropic-ai/claude-code/cli.js"}, true},
 		{[]string{"/usr/bin/node22", "--flag", "/x/@anthropic-ai/claude-code/cli.mjs", "-p"}, true},
+		{[]string{"nodejs", "/x/@anthropic-ai/claude-code/cli.js"}, true},
+		{[]string{"bun", "/x/@anthropic-ai/claude-agent-sdk/cli.js"}, true},
 		{[]string{"vim", "/x/@anthropic-ai/claude-code/cli.js"}, false},
 		{[]string{"grep", "@anthropic-ai/claude-code"}, false},
 		{[]string{"nodemon", "/x/@anthropic-ai/claude-code/cli.js"}, false},

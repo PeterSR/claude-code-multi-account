@@ -118,7 +118,7 @@ func TestAnotherLoginNeedsConsent(t *testing.T) {
 	f.ok("claim", "work", f.e.Cwd)
 	f.execd = nil
 	f.refused([]string{"exec"}, "LOGIN_MISMATCH", "ccma confirm")
-	f.refused([]string{"run", "work"}, "bb@example.com", "not started")
+	f.refused([]string{"run", "work"}, "bb@example.com", "nothing was started")
 	if len(f.execd) != 0 {
 		t.Fatal("started")
 	}
@@ -178,6 +178,61 @@ func TestMoveHomeOfTheActiveAccount(t *testing.T) {
 	f.ok("alias", "rename", "work", "nemlig", "--yes")
 	if f.slotName() != "nemlig" {
 		t.Errorf("slot %s", f.slotName())
+	}
+}
+
+func TestMoveHomeKeepsLinkedNames(t *testing.T) {
+	f := newFixture(t)
+	f.account("personal", "p@example.com")
+	must(t, os.Symlink(filepath.Join(f.home, ".claude-personal"), filepath.Join(f.home, ".claude-p")))
+	f.write(".claude-personal/.claude-code-multi-account-backup-20200101T000000Z/settings.json", "the original")
+	f.ok("move-home", "personal", "--yes")
+	dir := f.dir("p")
+	f.ok("alias", "remove", "personal")
+	if f.dir("p") != dir {
+		t.Error("p broke")
+	}
+	if got, _ := os.Readlink(filepath.Join(f.home, ".claude-p")); !same(got, dir) {
+		t.Errorf("p links to %s", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".claude-code-multi-account-backup-20200101T000000Z", "settings.json")); string(b) != "the original" {
+		t.Errorf("an earlier backup was overwritten: %s", b)
+	}
+}
+
+func TestUseAsksForAnotherLogin(t *testing.T) {
+	f := useFixture(t)
+	f.signIn("personal", acctA, orgA)
+	f.ok("confirm", "personal")
+	f.signIn("personal", acctB, orgA)
+	f.refused([]string{"use", "personal"}, "ccma confirm personal")
+	if f.slotName() != "work" {
+		t.Error("switched")
+	}
+	f.ok("confirm", "personal")
+	f.ok("use", "personal")
+}
+
+func TestHiddenSession(t *testing.T) {
+	f := useFixture(t)
+	f.e.Vars["CLAUDECODE"] = "1"
+	f.refused([]string{"use", "personal"}, "cannot be found")
+	f.table.add(5000, 100, "ccma", nil)
+	f.table.add(100, 1, "claude", map[string]string{"CLAUDE_CONFIG_DIR": f.dir("personal")})
+	f.ok("use", "personal")
+}
+
+func TestPathsSpelledAnotherWay(t *testing.T) {
+	f := newFixture(t)
+	other := filepath.Join(t.TempDir(), "h")
+	must(t, os.Symlink(f.home, other))
+	for dir, want := range map[string]Class{filepath.Join(other, ".claude"): Blocker, ".claude": Blocker, filepath.Join(other, ".claude-work"): Pinned} {
+		if got, _ := classify(f.home, map[string]string{"CLAUDE_CONFIG_DIR": dir}); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
+	}
+	if !sameEntry(filepath.Join(other, ".claude-work"), filepath.Join(f.home, ".claude-work")) {
+		t.Error("one entry")
 	}
 }
 

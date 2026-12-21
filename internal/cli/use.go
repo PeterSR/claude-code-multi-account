@@ -65,6 +65,9 @@ func cmdUse(e *Env, args []string) int {
 		e.printf("%s is already active", target)
 		return 0
 	}
+	if !e.mayUse(target, "Make it the active account anyway?") {
+		return 1
+	}
 	procs, err := e.ScanClaude()
 	if err != nil {
 		return e.fail(fmt.Errorf("cannot scan processes: %w", err))

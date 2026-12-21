@@ -104,6 +104,19 @@ func cmdMoveHome(e *Env, args []string) int {
 			e.errorf("warning: ~/.claude still goes through %s; run `ccma use %s`: %v", src, name, err)
 		}
 	}
+	// names that were links to the old path keep working, but would break when this name is changed
+	for _, a := range h.Aliases {
+		if a == name || a == ma.DefaultName {
+			continue
+		}
+		_, err := ma.RemoveAlias(in, a, ma.AliasOptions{})
+		if err == nil {
+			_, err = ma.AddAlias(in, name, a, ma.AliasOptions{})
+		}
+		if err != nil {
+			e.errorf("warning: could not link the name %s straight to the account: %v", a, err)
+		}
+	}
 	e.rewriteHome(dst, src, filepath.Join(dst, backup))
 	e.fixLinks(src, dst, p.Bools["yes"])
 	return 0

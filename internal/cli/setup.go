@@ -42,13 +42,9 @@ func copyFile(src, dst string) error {
 // along with the directory. It returns the name of that folder.
 func (e *Env) backup(dir, globalCfg string) (string, error) {
 	name := ".claude-code-multi-account-backup-" + e.Clock.Now().UTC().Format("20060102T150405Z")
-	// a backup folder left by an earlier attempt that stopped before the move is reused
-	if old, _ := filepath.Glob(filepath.Join(dir, ".claude-code-multi-account-backup-*")); len(old) > 0 {
-		sort.Strings(old)
-		name = filepath.Base(old[len(old)-1])
-	}
+	// always a new folder: an earlier one can hold the only copy of what an earlier command changed
 	to := filepath.Join(dir, name)
-	if err := os.MkdirAll(to, 0o700); err != nil {
+	if err := os.Mkdir(to, 0o700); err != nil {
 		return "", err
 	}
 	copies := map[string]string{globalCfg: ".claude.json"}

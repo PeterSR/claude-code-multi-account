@@ -65,8 +65,16 @@ func shortLogin(l *ma.Login) string {
 // mayLaunch asks before claude starts for somebody else than the account is meant for. The first
 // launch with a login records that login as the one it is meant for.
 func (e *Env) mayLaunch(name string) bool {
+	return e.mayUse(name, "Start it anyway, for example to sign in again?")
+}
+
+func (e *Env) mayUse(name, question string) bool {
 	h, err := e.home(name)
-	if err != nil || h == nil || h.Login == nil {
+	if err != nil {
+		e.fail(err)
+		return false
+	}
+	if h == nil || h.Login == nil {
 		return true
 	}
 	if env, err := ma.Env(e.Inputs(), name, ma.EnvOptions{}); err == nil && len(env.OverriddenBy) > 0 {
@@ -87,10 +95,10 @@ func (e *Env) mayLaunch(name string) bool {
 	}
 	e.errorf("%s is signed in to another account (%s%s) than the one it is meant for (%s).", name, email, shortLogin(h.Login), shortLogin(h.ExpectedLogin))
 	e.errorf("If that is right, run `ccma confirm %s`.", name)
-	if e.Terminal && e.confirm("Start it anyway, for example to sign in again?", false) {
+	if e.Terminal && e.confirm(question, false) {
 		return true
 	}
-	e.errorf("not started")
+	e.errorf("nothing was started or changed")
 	return false
 }
 
