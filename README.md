@@ -158,6 +158,9 @@ and keeps its names in small files, and a rename never signs you out. If another
 same account. `move-home` also costs one new sign-in there.
 
 The tests run on all three. They cannot sign in to Claude, so logins on macOS and Windows have not been tried.
+If you use one of them, please try this with a new account directory and open an issue with the result, also when it works:
+create an account and sign in, rename it with `ccma alias rename`, restart the computer, and check that `ccma run` with the
+new name is still signed in.
 
 ## Development
 
