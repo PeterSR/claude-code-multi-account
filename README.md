@@ -2,10 +2,10 @@
 
 Switches Claude Code accounts that are stored by the
 [claude-code-multi-account spec](https://github.com/PeterSR/claude-code-multi-account-spec).
-Real accounts live in `~/.claude-<name>`. `~/.claude` and `~/.claude.json` are links to the active
-one (the spec's "slot"), so plain `claude`, IDE extensions and the desktop app follow a switch.
-The command is `ccma`. It builds for Linux, macOS and Windows, but
-has only been run on Linux; `setup` and `use` need Linux. See [DESIGN.md](DESIGN.md).
+Each account has its own config directory and one or more names. `~/.claude` and `~/.claude.json` can be links to
+the active one (the spec's "slot"), so plain `claude`, IDE extensions and the desktop app follow a switch.
+The command is `ccma`, for Linux, macOS and Windows. See [Systems](#systems) for what differs, and
+[DESIGN.md](DESIGN.md) for how it works.
 
 ## Install
 
@@ -18,7 +18,8 @@ Or build from a clone:
 
 ## Commands
 
-    ccma setup <name> [--yes]            adopt ~/.claude as ~/.claude-<name> and create the slot
+    ccma create <name>                   make a new account to sign in to
+    ccma setup <name> [--yes]            give ~/.claude a name and make it the switchable active account
     ccma status [--json]                 slot, accounts, limits, live sessions, blockers
     ccma use <account> [--stop]            switch the slot
     ccma run [account|@pool] [-- args]   launch claude; without an account, the directory's or the active one
@@ -28,6 +29,9 @@ Or build from a clone:
     ccma which                           the account this directory leads to, and why
     ccma claim <account> [DIR]           tie a directory to an account (unclaim releases it)
     ccma exec [-- args]                  what the shim calls: like run, but replaces itself with claude
+    ccma alias add|rename|remove         give an account another name, or change or remove one
+    ccma move-home <account> [--yes]     move an account to its fixed place, so its names can change
+    ccma confirm <account>               accept who is signed in as the one the account is meant for
     ccma shim                            print the shell function and PATH wrapper instructions
     ccma find [account:]<session-id>     locate a session in every account, or in one
     ccma sessions [--cwd DIR]            sessions of a directory in every account
@@ -39,6 +43,28 @@ Or build from a clone:
 
 Run `ccma shim` after `setup`, so a plain `claude` pins itself to the account that is active when
 it starts.
+
+## Names
+
+An account has a fixed directory with a meaningless id, and names that lead to it:
+
+    ccma create work                    a new account
+    ccma alias add work caterflow       a second name for it
+    ccma alias rename work nemlig       a new name; settings, sessions and login stay where they are
+
+`~/.claude-<name>` is a link to the directory, so scripts and other tools that use that path keep working. A
+directory `~/.claude-<name>` that you already have counts as an account as it is, but there the name is the
+directory. `ccma move-home <name>` moves it to a fixed place once, and leaves a link behind. It needs every Claude
+Code session closed, for as long as the move takes: they write to that path at any time. Moving a conversation
+(`ccma move`) is something else, and needs only that conversation closed.
+
+Wherever a command takes an `<account>` you can give a name, the id of its directory (`h.7f3a9c2e41b0`), or who is
+signed in: `<account id>` or `<account id>.<organization id>`. When several directories are signed in to that
+account and one is needed, the command lists them and does nothing. `ccma status` groups the names by who is
+signed in; `--json` has the full ids.
+
+The first time `ccma` starts an account it notes who is signed in. If somebody else is signed in later, a directory
+tied to the account does not start it, and `ccma run` asks first. `ccma confirm <account>` accepts the change.
 
 ## Tell Claude about your accounts
 
@@ -89,6 +115,8 @@ conversation.
 - A process started through the slot follows a switch mid-conversation, so `use` refuses while any
   Claude Code process follows the slot (`CLAUDE_CONFIG_DIR` unset, empty or `~/.claude`, or an
   unreadable environment). `--stop` sends SIGTERM, waits up to 30 s and never sends SIGKILL.
+- `move-home`, `alias rename` and `alias remove` refuse while a Claude Code process could write to the path that
+  changes.
 - Processes started by `ccma exec` or `ccma run` are pinned to an account directory and are not
   affected by a switch.
 - `use` and `setup` refuse when an ancestor of the command is such a process, and never
@@ -103,8 +131,7 @@ conversation.
 The numbers come from what Claude Code caches, or from any tool that publishes usage as the spec
 describes. `ccma limits set` records one by hand.
 
-A limit belongs to the login, so a second directory with the same login is limited too. `ccma status` lists
-each login with the names it has here. Some plans also
+A limit belongs to the login, so a second directory with the same login is limited too. Some plans also
 limit one model by itself. `ccma status` shows such a limit by Claude Code's short name for it, for example
 `fable 40%`, and it counts only when `claude` runs that model: the one the session last used, else
 `--model`, `ANTHROPIC_MODEL` or the account's settings. A limit is not recorded when a variable or setting,
@@ -116,12 +143,28 @@ these to settings.json. They are independent of each other, and the plugin alrea
     "statusLine": {"type": "command", "command": "ccma limits statusline -- my-statusline"},
     "hooks": {"StopFailure": [{"hooks": [{"type": "command", "command": "ccma limits hook"}]}]}
 
+## Systems
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Accounts side by side, claims, names, moving conversations | Yes | Yes | Yes |
+| `setup` and `use`, the switchable `~/.claude` | Yes | No: the login of `~/.claude` is not a file | Yes, if you can make file links (developer mode) |
+| `use --stop` | Yes | - | No: close the sessions yourself |
+| `~/.claude-<name>` for a new account | A link | Only if you ask, see below | A link |
+
+On macOS the login is stored under the path that `claude` was started with. So `ccma` starts an account by its fixed path
+and keeps its names in small files, and a rename never signs you out. If another tool needs the path
+`~/.claude-work`, `ccma alias add work work --link` makes the link. Started through it you sign in once more, with the
+same account. `move-home` also costs one new sign-in there.
+
+The tests run on all three. They cannot sign in to Claude, so logins on macOS and Windows have not been tried.
+
 ## Development
 
     go vet ./... && gofmt -l . && go test ./...
     scripts/check-platforms.sh      # compiles for Linux, macOS and Windows, amd64 and arm64
 
-Tests use a temporary home, a fake process table, a fake signaller and a fake exec. Nothing real
-is touched.
+Tests use a temporary home, a fake process table, a fake signaller and a fake exec. Only the test of the real
+process table starts a process, its own. Nothing real is touched.
 
 MIT licensed.

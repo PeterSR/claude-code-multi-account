@@ -5,8 +5,13 @@ description: Work with several Claude Code accounts on one machine using ccma. U
 
 # Claude Code accounts
 
-An account is a Claude Code config directory: `~/.claude-<name>`, and `~/.claude` for `default`. Each
-has its own login, settings, history and sessions. The name is only this machine's name for it.
+An account is a Claude Code config directory with its own login, settings, history and sessions. `~/.claude-<name>`
+is the directory, or a link to it, and `~/.claude` is `default`. A name is only this machine's label: one account can
+have several, and they can change. `ccma status` shows which names belong together and who is signed in. On macOS a
+name can exist without `~/.claude-<name>`, so take the directory from `ccma status --json` (`homes`).
+
+Commands take a name, a directory's id (`h.` and 12 digits), or `<account id>.<organization id>`. In anything you write
+down for later, prefer the id: names change.
 
 With `ccma` set up, `~/.claude` can be a link to one of the others, the active account. `ccma status`
 then says `slot: managed`.
@@ -72,13 +77,21 @@ either copy.
 `ccma claim <account> [DIR]` makes `ccma run`, and plain `claude` with the shim, use that account below the
 directory. `ccma unclaim <account> [DIR]` releases it. It affects new sessions, not this one.
 
+## Names
+
+`ccma alias add <account> <new name>`, `ccma alias rename <name> <new name>` and `ccma alias remove <name>` change only
+names, when the user asks. If it lists files that mention the old name, show them before you repeat it with `--yes`. If it
+says that the account is not a managed home, tell the user about `ccma move-home`.
+
 ## Leave to the user
 
 - `ccma use` switches the active account for everything that uses `~/.claude`. Never add `--stop`
   unasked: it ends other running sessions.
 - `ccma setup` moves `~/.claude`, and needs every Claude Code process stopped.
 - `ccma run`, `ccma continue`, `ccma resume` and `ccma pickup` start an interactive `claude`.
-- Logging in: `ccma run <account>`, then `/login`.
+- `ccma move-home` moves the directory of an account, and also needs every Claude Code process stopped.
+- Logging in: `ccma run <account>`, then `/login`. `ccma create <name>` makes a new account first.
+- `ccma confirm`: only the user knows whether the login that is there now is the right one.
 
 ## Never
 

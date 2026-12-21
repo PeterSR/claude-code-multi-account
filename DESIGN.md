@@ -1,11 +1,11 @@
 # claude-code-multi-account: design
 
 This is a switcher for Claude Code accounts stored by the claude-code-multi-account spec
-(github.com/PeterSR/claude-code-multi-account-spec). Real accounts live in `~/.claude-<name>`, and
-`~/.claude` plus `~/.claude.json` are links to the active one (spec B7, the slot), so plain
-`claude`, IDE extensions, the desktop app and anything else that assumes `~/.claude` follow a
-switch. A launcher sits beside it for running another account side by side. Linux only for now
-(on macOS the login is a keychain item that does not follow the link; Windows B7 has not been run).
+(github.com/PeterSR/claude-code-multi-account-spec). An account is a managed home with any number of names,
+or a plain directory `~/.claude-<name>` (spec A2). `~/.claude` plus `~/.claude.json` are links to the active one
+(spec B7, the slot), so plain `claude`, IDE extensions, the desktop app and anything else that assumes `~/.claude`
+follow a switch. A launcher sits beside it for running another account side by side. On macOS there is no slot, because
+the login is a keychain item that does not follow the link.
 
 Only the binary is called `ccma`. Everything else (repository, Go module, files, directories,
 environment variables, the name written into state files) uses the full name.
@@ -17,7 +17,7 @@ through the slot therefore follows a switch mid-conversation: its transcript con
 account, and a token refresh would write one login into the other account's `.credentials.json`.
 
 - **Pinned launches.** `ccma exec` (used by the shim) resolves the slot once and execs the real
-  `claude` with `CLAUDE_CONFIG_DIR=~/.claude-<active>`. Such a process is pinned: a later switch
+  `claude` with `CLAUDE_CONFIG_DIR` set to the account's own directory. Such a process is pinned: a later switch
   does not affect it. With the shim installed, only launches that bypass it (IDE, desktop app,
   tools that start `claude` by absolute path) follow the slot.
 - **Finding blockers.** A process is a Claude Code process when its `argv[0]` base name is
@@ -28,8 +28,13 @@ account, and a token refresh would write one login into the other account's `.cr
   follows the slot (a blocker) when `/proc/<pid>/environ` has `CLAUDE_CONFIG_DIR` unset, empty, or
   lexically equal to `~/.claude`, or has `CLAUDE_SECURESTORAGE_CONFIG_DIR` defined as empty or
   `~/.claude`. Every other Claude Code process is pinned; their pids are passed to the library's
-  `Activate`/`Adopt` as `exemptPids`, so the library's own session check (B3) only stops on
+  `Activate` as `exemptPids`, so the library's own session check (B3) only stops on
   sessions that really follow the slot. A process whose environ cannot be read is a blocker.
+- **Other systems.** macOS gives processes, arguments and environments through sysctl. It leaves out the environment of a
+  protected process without saying so, so an empty one counts as unreadable. Windows has a process snapshot, and arguments and
+  environments are read from the memory of each process. The desktop app is also called `claude.exe` there, and is told apart by
+  the `app.asar` of an Electron app. The parent chain ends where a parent is gone, since Windows does not adopt orphans.
+  Stopping processes is not supported on Windows, which has no SIGTERM.
 - **Never kill yourself.** `use` and `setup` walk their own parent chain. If an ancestor is a
   blocker they refuse (switching would pull the rug from under the session running the command), and
   they never signal an ancestor. The chain is walked through unfiltered `/proc/<pid>/stat` reads, not
@@ -50,8 +55,12 @@ account, and a token refresh would write one login into the other account's `.cr
 
 | Command | What it does |
 |---|---|
-| `ccma setup <name>` | Once: adopt the current `~/.claude` as `~/.claude-<name>` and create the slot. See below. |
-| `ccma status` | Slot state and active account; per account: identity (email, organization), limits (available, until), live sessions; each login (Claude Code's account and organization ids) with the names signed in to it; blockers. |
+| `ccma create <name>` | Spec A2 `Create`: an empty managed home and its first name. |
+| `ccma setup <name>` | Once: adopt the current `~/.claude` as a managed home called `<name>` and create the slot. See below. |
+| `ccma alias add\|rename\|remove` | Spec A2 aliases. `rename` and `remove` refuse while a process runs with the link as `CLAUDE_CONFIG_DIR` (or may do so), and ask when settings or plugin files mention it. `--link` is the macOS link. |
+| `ccma move-home <account>` | Turn a plain home into a managed one. See below. |
+| `ccma confirm <account>` | Spec A3 `ConfirmLogin`. |
+| `ccma status` | Slot state and active account; the homes grouped by who is signed in, each with all its names, limits (available, until), usage and live sessions; blockers. |
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
 | `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |
@@ -75,6 +84,21 @@ Spec A4 `Resolve` with `ignoreHookEnv`: environment, claims and markers, then th
 its real name so the launch is pinned. From a list or pool the first available account is taken; if
 all are limited, the first runs with a warning, because a limit is advice (extra usage may apply). A
 binding that cannot be resolved is an error and nothing starts.
+
+### Who an account is meant for
+
+`run`, `exec`, `resume`, `continue` and `pickup` record the login at the first launch that finds one. When another one is there later,
+a claim or marker fails in the library (`LOGIN_MISMATCH`), and a launch by name or of the active account asks, or refuses
+without a terminal. A yes starts it once and records nothing, since the reason may be to sign in again. `exec` leaves everything as
+it is when there is neither a slot nor a binding.
+
+### move-home
+
+Refuses while any Claude Code process of the user runs, pinned or not, because it cannot be proved from session records that none
+writes to the directory. The files that `setup` rewrites are backed up first. On Linux a link that already lies at the new place is swapped
+with the directory in one `renameat2(RENAME_EXCHANGE)`, so the old path never disappears; a filesystem without it is refused. Elsewhere
+the directory is renamed and the library makes the name; if that fails it is renamed back. Then paths and links are
+rewritten as in `setup`, and a slot that went through the old path is linked straight to the home.
 
 ### Continuing at a limit
 
@@ -110,7 +134,7 @@ binding that cannot be resolved is an error and nothing starts.
 
 ### setup
 
-1. Refuse unless Linux, the slot is `unmanaged`, `~/.claude-<name>` does not exist, and no Claude
+1. Refuse on macOS, and unless the slot is `unmanaged`, `~/.claude-<name>` does not exist, and no Claude
    Code process of the user runs.
 2. Report pre-0.3 spec names found (`~/.claude-account`, `.multi-account.json` in accounts,
    `CLAUDE_MULTI_ACCOUNT` in the environment), since the libraries ignore them now.
@@ -119,7 +143,7 @@ binding that cannot be resolved is an error and nothing starts.
    before Adopt is reused.
 4. Spec B7 `Adopt(name)`. A refusal here leaves nothing changed but the backup.
 5. In the adopted account's copies of those files, rewrite every occurrence of `<home>/.claude/` (with the slash, so `<home>/.claude-other/` is left
-   alone) anywhere inside every JSON string value (never a key) to `<home>/.claude-<name>/`. That
+   alone) anywhere inside every JSON string value (never a key) to the path of the managed home, which no rename changes. That
    covers hook and `statusLine` commands in settings.json too. Values containing `~/.claude/`,
    `$HOME/.claude/` or `${HOME}/.claude/` are not rewritten and are listed as needing a manual
    edit. The rewrite is lexical, so formatting, key order and numbers stay byte for byte, and a
@@ -128,7 +152,7 @@ binding that cannot be resolved is an error and nothing starts.
    through the link into another account.
 6. Find symbolic links in every account, the adopted one included (top level, `skills/`,
    `agents/`, `commands/`), whose target starts with `<home>/.claude/`, and repoint them to
-   `<home>/.claude-<name>/` after a yes (`--yes` or an interactive answer); without one they are
+   the managed home after a yes (`--yes` or an interactive answer); without one they are
    only listed.
 7. Print how to install the shim and how to undo (the steps are printed; there is no `unsetup`).
 
@@ -152,9 +176,9 @@ Other behaviour fixed during implementation:
 ## Code layout
 
 - Go module `github.com/PeterSR/claude-code-multi-account`, `cmd/ccma`, packages `internal/proc`
-  (process table: interface plus `/proc` implementation), `internal/cli` (commands, taking an
+  (process table: interface plus an implementation for each system), `internal/cli` (commands, taking an
   environment struct with home, env, stdin/stdout, process table and clock so tests can fake all of
   it).
 - `plugin/` is the Claude Code plugin (hooks and skill), `.claude-plugin/marketplace.json` lists it.
 - Depends on the spec's Go library, `github.com/PeterSR/claude-code-multi-account-spec/go`.
-- Standard library only besides the spec library.
+- Standard library and `golang.org/x/sys` only besides the spec library.
