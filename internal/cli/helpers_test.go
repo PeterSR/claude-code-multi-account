@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -14,6 +16,19 @@ import (
 
 	"github.com/PeterSR/claude-code-multi-account/internal/proc"
 )
+
+// pathSep separates the entries of PATH. claudeName is a program that a directory of PATH can hold.
+var pathSep, claudeName = string(os.PathListSeparator), "claude"
+
+// hostPlatform is what the commands are told they run on. On macOS that is Linux, where the slot and
+// link aliases exist, since the file system behaves alike; tests about macOS set it themselves.
+var hostPlatform = ma.PlatformLinux
+
+func init() {
+	if runtime.GOOS == "windows" {
+		hostPlatform, claudeName = ma.PlatformWin32, "claude.exe"
+	}
+}
 
 var epoch = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 
@@ -110,7 +125,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f := &fixture{t: t, home: home, out: &bytes.Buffer{}, errb: &bytes.Buffer{}, table: newTable(), clock: &fakeClock{t: epoch}}
 	f.e = &Env{
-		Home: home, Cwd: filepath.Join(home, "proj"), Platform: ma.PlatformLinux,
+		Home: home, Cwd: filepath.Join(home, "proj"), Platform: hostPlatform,
 		Vars:  map[string]string{"HOME": home, "PATH": ""},
 		Stdin: strings.NewReader(""), Stdout: f.out, Stderr: f.errb,
 		Procs: f.table, LibProcs: libTable{}, FS: ma.OSFS{}, Clock: f.clock, Sleep: f.clock.Sleep,
@@ -140,6 +155,10 @@ func (f *fixture) run(args ...string) int {
 func (f *fixture) write(rel, content string) string {
 	f.t.Helper()
 	p := filepath.Join(f.home, rel)
+	if runtime.GOOS == "windows" && strings.Contains(filepath.Ext(rel), ".json") {
+		// JSON needs backslashes escaped; Windows takes the other slash too
+		content = regexp.MustCompile(regexp.QuoteMeta(f.home)+`[^"'; ]*`).ReplaceAllStringFunc(content, filepath.ToSlash)
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
@@ -175,6 +194,20 @@ func (f *fixture) slotName() string {
 	return *s.Name
 }
 
+// dir is the directory an account is in.
+func (f *fixture) dir(name string) string {
+	f.t.Helper()
+	h, err := f.e.home(name)
+	must(f.t, err)
+	if h == nil {
+		f.t.Fatalf("no account %s", name)
+	}
+	return h.ConfigDir
+}
+
+// same compares paths whatever way they are spelled.
+func same(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -185,7 +218,7 @@ func must(t *testing.T, err error) {
 func contains(t *testing.T, s string, subs ...string) {
 	t.Helper()
 	for _, sub := range subs {
-		if !strings.Contains(s, sub) {
+		if !strings.Contains(filepath.ToSlash(s), filepath.ToSlash(sub)) {
 			t.Errorf("missing %q in:\n%s", sub, s)
 		}
 	}

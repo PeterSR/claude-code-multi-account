@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -18,13 +19,13 @@ func (e *Env) locate(s string) (id string, locs []ma.SessionLocation, err error)
 		return "", nil, err
 	}
 	// entries carry the real name of an account, also when default is a link to it
-	account, err := ma.SelectAccounts(in, []string{ref.Account})
+	accounts, err := ma.SelectAccounts(in, []string{ref.Account})
 	if err != nil {
 		return "", nil, err
 	}
 	all, err := ma.LocateSession(in, ref.SessionID)
 	for _, l := range all {
-		if l.Account == account[0].Name {
+		if slices.ContainsFunc(accounts, func(a ma.AccountDir) bool { return a.Name == l.Account }) {
 			locs = append(locs, l)
 		}
 	}

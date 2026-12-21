@@ -5,11 +5,11 @@ import (
 	"runtime"
 )
 
-// New returns the process table of this system. Only Linux has one so far. Elsewhere every call is an
-// error, so a command that has to know what runs refuses instead of assuming that nothing does.
+// New returns the process table of this system. Where there is none every call is an error, so a
+// command that has to know what runs refuses instead of assuming that nothing does.
 func New() Table {
-	if runtime.GOOS == "linux" {
-		return NewLinux()
+	if t := system(); t != nil {
+		return t
 	}
 	return unsupported{}
 }

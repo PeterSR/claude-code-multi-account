@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -67,6 +68,9 @@ func TestIsClaude(t *testing.T) {
 }
 
 func TestLinuxFixture(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a /proc fixture needs files with an owner")
+	}
 	root := t.TempDir()
 	mk := func(pid, stat, cmd, env string) {
 		d := filepath.Join(root, pid)

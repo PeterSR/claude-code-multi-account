@@ -54,7 +54,11 @@ func TestSetupFullFlow(t *testing.T) {
 	if got := f.slotName(); got != "main" {
 		t.Fatalf("slot %s", got)
 	}
-	acct := h + "/.claude-main"
+	h = filepath.ToSlash(h)
+	acct := filepath.ToSlash(f.dir("main"))
+	if !strings.Contains(acct, "/claude-code-multi-account/homes/h.") {
+		t.Fatalf("not a managed home: %s", acct)
+	}
 	read := func(p string) string { b, err := os.ReadFile(p); must(t, err); return string(b) }
 	if s := read(acct + "/settings.json"); !strings.Contains(s, acct+"/hooks/a.sh") || !strings.Contains(s, h+"/.claude-other/z") {
 		t.Errorf("settings: %s", s)
@@ -93,7 +97,7 @@ func TestSetupFullFlow(t *testing.T) {
 		t.Error("credentials must never be copied")
 	}
 	// the link in the other account was repointed, the foreign one was not
-	if tgt, _ := os.Readlink(h + "/.claude-other/skills/shared"); tgt != acct+"/skills/shared" {
+	if tgt, _ := os.Readlink(h + "/.claude-other/skills/shared"); !same(tgt, acct+"/skills/shared") {
 		t.Errorf("link target %s", tgt)
 	}
 	if tgt, _ := os.Readlink(h + "/.claude-other/skills/elsewhere"); tgt != "/elsewhere/skill" {
@@ -107,7 +111,7 @@ func TestSetupLeavesLinksWithoutConsent(t *testing.T) {
 	if code := f.run("setup", "main"); code != 0 { // not interactive, no --yes
 		t.Fatalf("code %d %s", code, f.errb)
 	}
-	if tgt, _ := os.Readlink(f.home + "/.claude-other/skills/shared"); tgt != f.home+"/.claude/skills/shared" {
+	if tgt, _ := os.Readlink(f.home + "/.claude-other/skills/shared"); !same(tgt, f.home+"/.claude/skills/shared") {
 		t.Errorf("link changed without consent: %s", tgt)
 	}
 	contains(t, f.out.String(), "left as they are")
@@ -120,7 +124,7 @@ func TestSetupInteractiveYes(t *testing.T) {
 	if code := f.run("setup", "main"); code != 0 {
 		t.Fatalf("code %d %s", code, f.errb)
 	}
-	if tgt, _ := os.Readlink(f.home + "/.claude-other/skills/shared"); tgt != f.home+"/.claude-main/skills/shared" {
+	if tgt, _ := os.Readlink(f.home + "/.claude-other/skills/shared"); !same(tgt, f.dir("main")+"/skills/shared") {
 		t.Errorf("link %s", tgt)
 	}
 }
@@ -161,7 +165,7 @@ func TestSetupRefusals(t *testing.T) {
 			}
 		}
 	})
-	t.Run("not linux", func(t *testing.T) {
+	t.Run("macOS", func(t *testing.T) {
 		f := setupFixture(t)
 		f.e.Platform = "darwin"
 		if code := f.run("setup", "main", "--yes"); code != 1 {

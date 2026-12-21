@@ -81,6 +81,14 @@ func (e *Env) Inputs() ma.Inputs {
 func (e *Env) printf(format string, a ...any) { fmt.Fprintf(e.Stdout, format+"\n", a...) }
 func (e *Env) errorf(format string, a ...any) { fmt.Fprintf(e.Stderr, format+"\n", a...) }
 
+// hints say what to do about an error of the library that has a command for it.
+var hints = map[string]string{
+	ma.CodeHomeNotManaged: "`ccma move-home <account>` gives it a fixed place. Then it can be renamed and have several names.",
+	ma.CodeLoginMismatch:  "Sign in to the right one with `ccma run <account>`, or accept this one with `ccma confirm <account>`.",
+	ma.CodeAliasConflict:  "Two directories have that name. `ccma status` shows both; rename or remove one of them.",
+	ma.CodeSlotState:      "`ccma use <account>` makes ~/.claude link straight to the account.",
+}
+
 // fail prints an error and returns exit code 1.
 func (e *Env) fail(err error) int {
 	if le, ok := err.(*ma.Error); ok && le.Code != "" {
@@ -89,6 +97,9 @@ func (e *Env) fail(err error) int {
 			at = ": " + le.Path
 		}
 		e.errorf("error: %s (%s)%s", le.Message, le.Code, at)
+		if hint := hints[le.Code]; hint != "" {
+			e.errorf("%s", hint)
+		}
 	} else {
 		e.errorf("error: %v", err)
 	}

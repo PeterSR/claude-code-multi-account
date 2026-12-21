@@ -9,12 +9,11 @@ import (
 // newest finds the session s names, the newest copy when several accounts hold one, since a move keeps
 // the original. target is the real name of the account named after it, empty when there is none.
 func (e *Env) newest(s string, target string) (id string, loc *ma.SessionLocation, to string, code int) {
+	var err error
 	if target != "" {
-		a, err := ma.SelectAccounts(e.Inputs(), []string{target})
-		if err != nil {
+		if to, err = e.account(target); err != nil {
 			return "", nil, "", e.fail(err)
 		}
-		to = a[0].Name
 	}
 	id, locs, err := e.locate(s)
 	if err != nil {
@@ -44,6 +43,9 @@ func cmdResume(e *Env, args []string) int {
 	}
 	c := e.choiceFor(loc.Account)
 	if to != "" && to != loc.Account {
+		if !e.mayLaunch(to) {
+			return 1
+		}
 		res, code := e.moveSession(loc.Account+":"+id, to, "Continue "+loc.Account+":"+id+" as "+to+"?",
 			p.Bools["yes"], p.Bools["allow-org-change"])
 		if code != 0 {
@@ -53,6 +55,9 @@ func cmdResume(e *Env, args []string) int {
 	}
 	if loc.Status == ma.SessionLive || loc.Status == ma.SessionUnknown {
 		e.errorf("%s:%s is running, or may be; stop it first (ccma status lists it)", loc.Account, id)
+		return 1
+	}
+	if !e.mayLaunch(loc.Account) {
 		return 1
 	}
 	e.errorf("running claude as %s (the session is there)", loc.Account)
@@ -86,11 +91,10 @@ func cmdPickup(e *Env, args []string) int {
 		e.errorf("CLAUDE_CONFIG_DIR is not an account; name the account to use")
 		return 1
 	}
-	account, err := ma.SelectAccounts(e.Inputs(), []string{c.name})
-	if err != nil {
-		return e.fail(err)
+	if !e.mayLaunch(c.name) {
+		return 1
 	}
-	if account[0].Name != loc.Account {
+	if c.name != loc.Account {
 		plan, err := ma.PlanMove(e.Inputs(), loc.Account+":"+id, c.name) // changes nothing
 		if err != nil {
 			return e.fail(err)

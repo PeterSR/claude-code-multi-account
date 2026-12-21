@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
+
 	"github.com/PeterSR/claude-code-multi-account/internal/proc"
 )
 
@@ -36,7 +38,7 @@ func TestSetupRewritesHookCommandsAndListsManual(t *testing.T) {
 		t.Fatalf("code %d %s", code, f.errb)
 	}
 	b, _ := os.ReadFile(h + "/.claude-main/settings.json")
-	contains(t, string(b), h+"/.claude-main/sl.sh --x", "; "+h+"/.claude-main/b", "~/.claude/a")
+	contains(t, string(b), f.dir("main")+"/sl.sh --x", "; "+f.dir("main")+"/b", "~/.claude/a")
 	contains(t, f.out.String(), "manual edit", "settings.json: echo ~/.claude/a")
 }
 
@@ -50,7 +52,7 @@ func TestSetupDoesNotWriteThroughSymlink(t *testing.T) {
 		t.Fatalf("code %d %s", code, f.errb)
 	}
 	b, _ := os.ReadFile(real)
-	if !strings.Contains(string(b), h+"/.claude/hooks/a.sh") {
+	if !strings.Contains(string(b), filepath.ToSlash(h)+"/.claude/hooks/a.sh") {
 		t.Fatalf("written through the link: %s", b)
 	}
 	fi, _ := os.Lstat(h + "/.claude-main/settings.json")
@@ -75,7 +77,7 @@ func TestSetupUndoTextAndBackupReuse(t *testing.T) {
 	if _, err := os.Stat(bk[0] + "/settings.json"); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, f.out.String(), h+"/.claude-main/.claude-code-multi-account-backup-20200101T000000Z", "~/.claude/.claude-code-multi-account-backup-20200101T000000Z", "repointed links")
+	contains(t, f.out.String(), f.dir("main")+"/.claude-code-multi-account-backup-20200101T000000Z", "~/.claude/.claude-code-multi-account-backup-20200101T000000Z", "repointed links")
 }
 
 func TestExecLoopWithWrapperByAbsolutePath(t *testing.T) {
@@ -86,10 +88,10 @@ func TestExecLoopWithWrapperByAbsolutePath(t *testing.T) {
 	realDir := filepath.Join(f.home, "real")
 	must(t, os.MkdirAll(wrapDir, 0o755))
 	must(t, os.MkdirAll(realDir, 0o755))
-	must(t, os.WriteFile(filepath.Join(wrapDir, "claude"), []byte("#!/bin/sh\nexec \""+f.e.Executable+"\" exec -- \"$@\"\n"), 0o755))
-	real := filepath.Join(realDir, "claude")
+	must(t, os.WriteFile(filepath.Join(wrapDir, claudeName), []byte("#!/bin/sh\nexec \""+f.e.Executable+"\" exec -- \"$@\"\n"), 0o755))
+	real := filepath.Join(realDir, claudeName)
 	must(t, os.WriteFile(real, []byte("\x7fELFreal"), 0o755))
-	f.e.Vars["PATH"] = wrapDir + ":" + realDir
+	f.e.Vars["PATH"] = wrapDir + pathSep + realDir
 	f.run("exec") // the fake Exec returns, so the code is 127 by design
 	if len(f.execd) != 1 || f.execd[0].path != real {
 		t.Fatalf("execd %+v", f.execd)
@@ -112,28 +114,28 @@ func TestExecStrictWhenCcmaExecSet(t *testing.T) {
 	must(t, os.MkdirAll(wrapDir, 0o755))
 	must(t, os.MkdirAll(realDir, 0o755))
 	// a wrapper the plain detection would miss: the command is built from pieces
-	must(t, os.WriteFile(filepath.Join(wrapDir, "claude"), []byte("#!/bin/sh\nC=ccma; X=exec\n$C $X -- \"$@\"\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(wrapDir, claudeName), []byte("#!/bin/sh\nC=ccma; X=exec\n$C $X -- \"$@\"\n"), 0o755))
 	// an unrelated text script is not a real binary either
 	other := filepath.Join(f.home, "other")
 	must(t, os.MkdirAll(other, 0o755))
-	must(t, os.WriteFile(filepath.Join(other, "claude"), []byte("#!/bin/sh\necho hi\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(other, claudeName), []byte("#!/bin/sh\necho hi\n"), 0o755))
 	node := filepath.Join(f.home, "node")
 	must(t, os.MkdirAll(node, 0o755))
-	must(t, os.WriteFile(filepath.Join(node, "claude"), []byte("#!/usr/bin/env node\nconsole.log(1)\n"), 0o755))
-	must(t, os.WriteFile(filepath.Join(realDir, "claude"), []byte("\x7fELFreal"), 0o755))
+	must(t, os.WriteFile(filepath.Join(node, claudeName), []byte("#!/usr/bin/env node\nconsole.log(1)\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(realDir, claudeName), []byte("\x7fELFreal"), 0o755))
 	f.e.Vars["CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC"] = "1"
-	f.e.Vars["PATH"] = wrapDir + ":" + other + ":" + realDir
+	f.e.Vars["PATH"] = wrapDir + pathSep + other + pathSep + realDir
 	f.run("exec")
-	if len(f.execd) != 1 || f.execd[0].path != filepath.Join(realDir, "claude") {
+	if len(f.execd) != 1 || f.execd[0].path != filepath.Join(realDir, claudeName) {
 		t.Fatalf("%+v", f.execd)
 	}
-	f.e.Vars["PATH"] = wrapDir + ":" + other + ":" + node
+	f.e.Vars["PATH"] = wrapDir + pathSep + other + pathSep + node
 	f.execd = nil
 	f.run("exec")
-	if len(f.execd) != 1 || f.execd[0].path != filepath.Join(node, "claude") {
+	if len(f.execd) != 1 || f.execd[0].path != filepath.Join(node, claudeName) {
 		t.Fatalf("node script: %+v", f.execd)
 	}
-	f.e.Vars["PATH"] = wrapDir + ":" + other
+	f.e.Vars["PATH"] = wrapDir + pathSep + other
 	f.execd = nil
 	if code := f.run("exec"); code != 127 || len(f.execd) != 0 {
 		t.Fatalf("code %d", code)
@@ -146,7 +148,7 @@ func TestWrapperDetectionReadsPast1KiB(t *testing.T) {
 	d := filepath.Join(f.home, "w")
 	must(t, os.MkdirAll(d, 0o755))
 	body := "#!/bin/sh\n" + strings.Repeat("# padding\n", 300) + "exec ccma exec -- \"$@\"\n"
-	must(t, os.WriteFile(filepath.Join(d, "claude"), []byte(body), 0o755))
+	must(t, os.WriteFile(filepath.Join(d, claudeName), []byte(body), 0o755))
 	f.e.Vars["PATH"] = d
 	if _, err := f.e.findClaude(); err == nil {
 		t.Fatal("wrapper with the call late in the file not recognised")
@@ -192,6 +194,9 @@ func TestUseAndSetupRefuseWhenChainBroken(t *testing.T) {
 }
 
 func TestLinuxChainFixture(t *testing.T) {
+	if hostPlatform != ma.PlatformLinux {
+		t.Skip("reads a /proc directory")
+	}
 	root := t.TempDir()
 	mk := func(pid, stat string) {
 		must(t, os.MkdirAll(filepath.Join(root, pid), 0o755))

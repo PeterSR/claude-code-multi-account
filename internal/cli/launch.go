@@ -158,6 +158,9 @@ func cmdExec(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
+	if !e.mayLaunch(c.name) {
+		return 1
+	}
 	e.announce(c, env.OverriddenBy, c.bound)
 	return e.execClaude(env.Set, env.Unset, p.Rest)
 }
@@ -189,7 +192,10 @@ func cmdRun(e *Env, args []string) int {
 	} else if pool, ok := strings.CutPrefix(p.Pos[0], "@"); ok {
 		c, err = e.choosePool(&choice{pool: pool, bound: true, why: "pool " + pool}, p.Rest)
 	} else {
-		c = e.choiceFor(p.Pos[0])
+		var name string
+		if name, err = e.account(p.Pos[0]); err == nil {
+			c = e.choiceFor(name)
+		}
 	}
 	if err != nil {
 		return e.fail(err)
@@ -204,6 +210,9 @@ func cmdRun(e *Env, args []string) int {
 	env, err := ma.Env(in, c.name, ma.EnvOptions{})
 	if err != nil {
 		return e.fail(err)
+	}
+	if !e.mayLaunch(c.name) {
+		return 1
 	}
 	e.announce(c, env.OverriddenBy, true)
 	if e.Terminal && !printMode(p.Rest) {

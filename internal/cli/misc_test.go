@@ -26,10 +26,10 @@ func realClaude(t *testing.T, f *fixture) (shimDir, realPath string) {
 	realDir := filepath.Join(f.home, "real")
 	must(t, os.MkdirAll(shimDir, 0o755))
 	must(t, os.MkdirAll(realDir, 0o755))
-	must(t, os.WriteFile(filepath.Join(shimDir, "claude"), []byte("#!/bin/sh\nexec ccma exec -- \"$@\"\n"), 0o755))
-	realPath = filepath.Join(realDir, "claude")
+	must(t, os.WriteFile(filepath.Join(shimDir, claudeName), []byte("#!/bin/sh\nexec ccma exec -- \"$@\"\n"), 0o755))
+	realPath = filepath.Join(realDir, claudeName)
 	must(t, os.WriteFile(realPath, []byte("\x7fELFfake binary"), 0o755))
-	f.e.Vars["PATH"] = shimDir + ":" + realDir
+	f.e.Vars["PATH"] = shimDir + pathSep + realDir
 	return
 }
 
@@ -48,7 +48,7 @@ func TestExecPinsToActiveAccount(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	m := envMap(c.env)
-	if m["CLAUDE_CONFIG_DIR"] != f.home+"/.claude-work" {
+	if !same(m["CLAUDE_CONFIG_DIR"], f.home+"/.claude-work") {
 		t.Errorf("config dir %q", m["CLAUDE_CONFIG_DIR"])
 	}
 	if _, ok := m["CLAUDE_SECURESTORAGE_CONFIG_DIR"]; ok {
@@ -83,14 +83,14 @@ func TestFindClaudeSkipsSelfAndShims(t *testing.T) {
 	self := filepath.Join(f.home, "bin")
 	must(t, os.MkdirAll(self, 0o755))
 	must(t, os.WriteFile(f.e.Executable, []byte("\x7fELFccma"), 0o755))
-	must(t, os.Symlink(f.e.Executable, filepath.Join(self, "claude")))
-	f.e.Vars["PATH"] = self + ":" + shimDir + ":" + filepath.Dir(real)
+	must(t, os.Symlink(f.e.Executable, filepath.Join(self, claudeName)))
+	f.e.Vars["PATH"] = self + pathSep + shimDir + pathSep + filepath.Dir(real)
 	got, err := f.e.findClaude()
 	must(t, err)
 	if got != real {
 		t.Fatalf("got %s want %s", got, real)
 	}
-	f.e.Vars["PATH"] = self + ":" + shimDir
+	f.e.Vars["PATH"] = self + pathSep + shimDir
 	if _, err := f.e.findClaude(); err == nil {
 		t.Fatal("must not resolve to itself or a shim")
 	}
@@ -104,7 +104,7 @@ func TestFindClaudeOnWindows(t *testing.T) {
 	f.e.Platform = ma.PlatformWin32
 	f.write("a/claude", "#!/bin/sh\n") // the npm package has this next to claude.cmd
 	want := f.write("b/claude.exe", "MZ\x00")
-	f.e.Vars["PATH"] = f.home + "/a:" + f.home + "/b"
+	f.e.Vars["PATH"] = f.home + "/a" + pathSep + f.home + "/b"
 	if got, err := f.e.findClaude(); err != nil || got != want {
 		t.Fatalf("%q %v", got, err)
 	}
@@ -120,7 +120,7 @@ func TestRunAccountAndPool(t *testing.T) {
 	f.run("run", "personal", "--", "-p", "hi")
 	c := f.execd[0]
 	m := envMap(c.env)
-	if c.path != real || m["CLAUDE_CONFIG_DIR"] != f.home+"/.claude-personal" || m["CLAUDE_CODE_MULTI_ACCOUNT"] != "personal" {
+	if c.path != real || !same(m["CLAUDE_CONFIG_DIR"], f.home+"/.claude-personal") || m["CLAUDE_CODE_MULTI_ACCOUNT"] != "personal" {
 		t.Fatalf("%+v", c)
 	}
 	// pool: personal first; limit it and work is picked
@@ -213,6 +213,7 @@ func TestMoveWiring(t *testing.T) {
 func TestShimOutput(t *testing.T) {
 	f := newFixture(t)
 	realClaude(t, f)
+	f.e.Platform = ma.PlatformLinux // PowerShell has its own text, see TestFindClaudeOnWindows
 	if code := f.run("shim"); code != 0 {
 		t.Fatal(code)
 	}

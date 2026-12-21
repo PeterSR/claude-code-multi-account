@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -85,12 +86,20 @@ func (e *Env) contextText(transcript string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	homes, err := ma.Homes(e.Inputs())
+	if err != nil {
+		return "", err
+	}
 	var others []string
 	for _, a := range accounts {
 		if a.Name == current || (a.Name == "default" && !exists(a.ConfigDir) && !exists(a.GlobalConfig)) {
 			continue
 		}
-		others = append(others, a.Name+" ("+e.tilde(a.ConfigDir)+")")
+		name := a.Name
+		if i := slices.IndexFunc(homes, func(h ma.Home) bool { return h.Name == a.Name }); i >= 0 {
+			name = strings.ReplaceAll(calledBy(&homes[i]), ", ", " or ")
+		}
+		others = append(others, name+" ("+e.tilde(a.ConfigDir)+")")
 	}
 	if len(others) == 0 {
 		return "", nil

@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -17,6 +18,7 @@ type statusProc struct {
 
 type statusAccount struct {
 	Name         string  `json:"name"`
+	Home         *string `json:"home"`
 	State        string  `json:"state"`
 	Active       bool    `json:"active"`
 	AliasOf      *string `json:"aliasOf"`
@@ -44,10 +46,12 @@ type statusLogin struct {
 }
 
 type statusDoc struct {
-	Slot      ma.SlotInfo     `json:"slot"`
-	Accounts  []statusAccount `json:"accounts"`
-	Logins    []statusLogin   `json:"logins"`
-	Processes []statusProc    `json:"processes"`
+	Slot     ma.SlotInfo     `json:"slot"`
+	Accounts []statusAccount `json:"accounts"`
+	Logins   []statusLogin   `json:"logins"`
+	// Homes are the config directories, each once, with every name it has.
+	Homes     []ma.Home    `json:"homes"`
+	Processes []statusProc `json:"processes"`
 }
 
 func str(p *string, def string) string {
@@ -75,7 +79,7 @@ func cmdStatus(e *Env, args []string) int {
 	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}}
 	now := e.Clock.Now()
 	for _, a := range list.Accounts {
-		sa := statusAccount{Name: a.Name, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
+		sa := statusAccount{Name: a.Name, Home: a.Home, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
 		sa.Active = slot.Name != nil && *slot.Name == a.Name
 		if a.State == ma.StateOK {
 			if id, err := ma.Identity(in, a.Name); err == nil && id != nil {
@@ -107,6 +111,9 @@ func cmdStatus(e *Env, args []string) int {
 	if doc.Logins, err = e.logins(); err != nil {
 		return e.fail(err)
 	}
+	if doc.Homes, err = ma.Homes(in); err != nil {
+		return e.fail(err)
+	}
 	procs, perr := e.ScanClaude()
 	for _, c := range procs {
 		doc.Processes = append(doc.Processes, statusProc{PID: c.PID, Class: c.Class.String(), Why: c.Why, Ancestor: c.Ancestor})
@@ -121,44 +128,7 @@ func cmdStatus(e *Env, args []string) int {
 	} else {
 		e.printf("slot: %s", slot.State)
 	}
-	e.printf("accounts:")
-	for _, a := range doc.Accounts {
-		mark := " "
-		if a.Active {
-			mark = "*"
-		}
-		line := fmt.Sprintf(" %s %s", mark, a.Name)
-		switch {
-		case a.State != ma.StateOK:
-			line += "  " + a.State
-		case a.AliasOf != nil:
-			line += "  alias of " + *a.AliasOf
-		default:
-			line += fmt.Sprintf("  %s  %s", str(a.Email, "no login"), str(a.Org, "-"))
-			if a.Available {
-				line += "  available"
-			} else {
-				line += "  limited until " + *a.AvailableAt
-			}
-			for _, l := range a.Limits {
-				if l.Model != nil {
-					line += "  " + *l.Model + " limited until " + l.Until
-				}
-			}
-			line += usageText(a.Usage, a.UsageLimits, a.UsageStale)
-			if a.LiveSessions > 0 {
-				line += fmt.Sprintf("  %d live session(s)", a.LiveSessions)
-			}
-		}
-		e.printf("%s", line)
-	}
-	if len(doc.Logins) > 0 {
-		e.printf("logins (who is signed in, and the names for it here):")
-		for _, l := range doc.Logins {
-			e.printf("   %s  %s  account %s  organization %s: %s", str(l.Email, "?"), str(l.Org, "-"),
-				short(l.AccountUUID), short(l.OrganizationUUID), strings.Join(l.Names, ", "))
-		}
-	}
+	e.printAccounts(&doc)
 	if perr != nil {
 		e.printf("processes: cannot scan (%v)", perr)
 		return 0
@@ -185,6 +155,70 @@ func cmdStatus(e *Env, args []string) int {
 	}
 	e.printf("pinned: %d%s", len(pin), map[bool]string{true: " (" + strings.Join(pin, ", ") + ")", false: ""}[len(pin) > 0 && len(pin) <= 20])
 	return 0
+}
+
+// printAccounts lists the homes by who is signed in, each with all its names.
+func (e *Env) printAccounts(doc *statusDoc) {
+	byName := map[string]*statusAccount{}
+	for i := range doc.Accounts {
+		byName[doc.Accounts[i].Name] = &doc.Accounts[i]
+	}
+	shown := map[string]bool{}
+	list := func(title string, pick func(*ma.Home) bool) {
+		for i := range doc.Homes {
+			h := &doc.Homes[i]
+			if shown[h.Name] || !pick(h) {
+				continue
+			}
+			shown[h.Name] = true
+			if title != "" {
+				e.printf("%s", title)
+				title = ""
+			}
+			mark := " "
+			if doc.Slot.Name != nil && slices.Contains(h.Aliases, *doc.Slot.Name) {
+				mark = "*"
+			}
+			line := " " + mark + " " + calledBy(h)
+			if len(h.Aliases) == 0 {
+				line += "  has no name, give it one with `ccma alias add " + h.Name + " <name>`"
+			}
+			if h.State != ma.StateOK {
+				line += "  " + h.State
+			} else if a := byName[h.Name]; a != nil {
+				line += a.text()
+			}
+			if h.Login != nil && h.ExpectedLogin != nil && *h.Login != *h.ExpectedLogin {
+				line += "  NOT the login it is meant for (" + shortLogin(h.ExpectedLogin) + ")"
+			}
+			e.printf("%s", line)
+		}
+	}
+	e.printf("accounts:")
+	for _, l := range doc.Logins {
+		login := ma.Login{AccountUUID: l.AccountUUID, OrganizationUUID: l.OrganizationUUID}
+		title := fmt.Sprintf(" %s  %s  (%s)", str(l.Email, "?"), str(l.Org, "-"), shortLogin(&login))
+		list(title, func(h *ma.Home) bool { return h.State == ma.StateOK && h.Login != nil && *h.Login == login })
+	}
+	list(" not signed in", func(h *ma.Home) bool { return h.State == ma.StateOK && h.Login == nil })
+	list(" other", func(*ma.Home) bool { return true })
+}
+
+func (a *statusAccount) text() string {
+	line := "  available"
+	if !a.Available {
+		line = "  limited until " + *a.AvailableAt
+	}
+	for _, l := range a.Limits {
+		if l.Model != nil {
+			line += "  " + *l.Model + " limited until " + l.Until
+		}
+	}
+	line += usageText(a.Usage, a.UsageLimits, a.UsageStale)
+	if a.LiveSessions > 0 {
+		line += fmt.Sprintf("  %d live session(s)", a.LiveSessions)
+	}
+	return line
 }
 
 // logins groups the accounts by who is signed in. An account behind several links counts once, and

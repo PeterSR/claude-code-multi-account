@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 
 	"github.com/PeterSR/claude-code-multi-account/internal/proc"
 )
@@ -32,6 +35,9 @@ type CProc struct {
 	Class Class
 	// Why explains a Blocker.
 	Why string
+	// ConfigDir is the CLAUDE_CONFIG_DIR it runs with, empty when unset. Unreadable says it is not known.
+	ConfigDir  string
+	Unreadable bool
 	// Ancestor is true when the process is a parent (at any depth) of this process.
 	Ancestor bool
 }
@@ -49,10 +55,11 @@ func classify(home string, vars map[string]string) (Class, string) {
 	if cfg == "" {
 		return Blocker, "CLAUDE_CONFIG_DIR empty"
 	}
-	if filepath.Clean(cfg) == slot {
+	// without case, since most file systems of macOS and Windows have none
+	if strings.EqualFold(filepath.Clean(cfg), slot) {
 		return Blocker, "CLAUDE_CONFIG_DIR is ~/.claude"
 	}
-	if ss, has := vars["CLAUDE_SECURESTORAGE_CONFIG_DIR"]; has && (ss == "" || filepath.Clean(ss) == slot) {
+	if ss, has := vars["CLAUDE_SECURESTORAGE_CONFIG_DIR"]; has && (ss == "" || strings.EqualFold(filepath.Clean(ss), slot)) {
 		return Blocker, "CLAUDE_SECURESTORAGE_CONFIG_DIR is empty or ~/.claude"
 	}
 	return Pinned, ""
@@ -127,7 +134,11 @@ func (e *Env) ScanClaude() ([]CProc, error) {
 			vars = nil
 		}
 		c, why := classify(e.Home, vars)
-		out = append(out, CProc{Proc: p, Class: c, Why: why, Ancestor: anc[p.PID]})
+		cp := CProc{Proc: p, Class: c, Why: why, Ancestor: anc[p.PID], Unreadable: vars == nil}
+		if d := vars[ma.EnvConfigDir]; d != "" {
+			cp.ConfigDir = filepath.Clean(d)
+		}
+		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
 	return out, nil

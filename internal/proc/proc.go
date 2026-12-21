@@ -2,9 +2,13 @@
 package proc
 
 import (
+	"bytes"
+	"encoding/binary"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // Proc is one process of the user.
@@ -12,11 +16,11 @@ type Proc struct {
 	PID  int
 	PPID int
 	Argv []string
-	// Exe is the target of /proc/<pid>/exe, empty when unreadable.
+	// Exe is the path of the program, empty when unreadable.
 	Exe string
 }
 
-// Table is the process table seam. Tests use a fake; Linux reads /proc.
+// Table is the process table seam. Tests use a fake.
 type Table interface {
 	// List returns every process of the user.
 	List() ([]Proc, error)
@@ -35,21 +39,29 @@ type Parenter interface {
 // executable lies under a claude/versions/ directory, or it is a node process running a cli.js or
 // cli.mjs of the @anthropic-ai/claude-code package.
 func IsClaude(p Proc) bool {
-	if len(p.Argv) > 0 && filepath.Base(p.Argv[0]) == "claude" {
+	if len(p.Argv) > 0 && program(p.Argv[0]) == "claude" {
 		return true
 	}
-	if strings.Contains(p.Exe, "/claude/versions/") {
+	if strings.Contains(filepath.ToSlash(p.Exe), "/claude/versions/") {
 		return true
 	}
 	return isNodeCLI(p.Argv)
+}
+
+// program is the name of the program in argv[0], without the .exe of Windows.
+func program(arg0 string) string {
+	base := filepath.Base(arg0)
+	if len(base) > 4 && strings.EqualFold(base[len(base)-4:], ".exe") {
+		return strings.ToLower(base[:len(base)-4]) // names there have no case
+	}
+	return base
 }
 
 func isNodeCLI(argv []string) bool {
 	if len(argv) < 2 {
 		return false
 	}
-	base := filepath.Base(argv[0])
-	rest, ok := strings.CutPrefix(base, "node")
+	rest, ok := strings.CutPrefix(program(argv[0]), "node")
 	if !ok {
 		return false
 	}
@@ -59,7 +71,7 @@ func isNodeCLI(argv []string) bool {
 		}
 	}
 	for _, a := range argv[1:] {
-		if (strings.HasSuffix(a, "cli.js") || strings.HasSuffix(a, "cli.mjs")) && strings.Contains(a, "@anthropic-ai/claude-code") {
+		if (strings.HasSuffix(a, "cli.js") || strings.HasSuffix(a, "cli.mjs")) && strings.Contains(filepath.ToSlash(a), "@anthropic-ai/claude-code") {
 			return true
 		}
 	}
@@ -99,6 +111,65 @@ func ParseEnviron(b []byte) map[string]string {
 	for _, kv := range strings.Split(string(b), "\x00") {
 		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
 			out[k] = v
+		}
+	}
+	return out
+}
+
+// ParseProcargs reads what macOS returns for kern.procargs2: the number of arguments, the path of the
+// program, padding, the arguments and the environment, each string ended by a zero byte.
+func ParseProcargs(b []byte) (exe string, argv []string, env map[string]string, ok bool) {
+	if len(b) < 4 {
+		return "", nil, nil, false
+	}
+	argc := int(binary.LittleEndian.Uint32(b))
+	rest := b[4:]
+	next := func() (string, bool) {
+		i := bytes.IndexByte(rest, 0)
+		if i < 0 {
+			return "", false
+		}
+		s := string(rest[:i])
+		rest = rest[i+1:]
+		return s, true
+	}
+	if exe, ok = next(); !ok {
+		return "", nil, nil, false
+	}
+	rest = bytes.TrimLeft(rest, "\x00")
+	for i := 0; i < argc; i++ {
+		a, ok := next()
+		if !ok {
+			return exe, argv, nil, false
+		}
+		argv = append(argv, a)
+	}
+	// an empty string ends the environment; what follows is something else
+	if len(rest) > 0 && rest[0] == 0 {
+		rest = nil
+	} else if i := bytes.Index(rest, []byte{0, 0}); i >= 0 {
+		rest = rest[:i]
+	}
+	return exe, argv, ParseEnviron(rest), true
+}
+
+// ParseEnvironUTF16 reads the environment block of Windows. Names are spelled as the variables this
+// tool looks for when they differ only in case, since they have none there.
+func ParseEnvironUTF16(b []uint16) map[string]string {
+	out := map[string]string{}
+	for len(b) > 0 {
+		i := slices.Index(b, 0)
+		if i == 0 {
+			break // an empty string ends the block
+		}
+		if i < 0 {
+			i = len(b)
+		}
+		s := string(utf16.Decode(b[:i]))
+		b = b[min(i+1, len(b)):]
+		// a name can start with "=", as in "=C:=C:\\dir"
+		if k, v, ok := strings.Cut(s[1:], "="); ok {
+			out[strings.ToUpper(s[:1]+k)] = v
 		}
 	}
 	return out

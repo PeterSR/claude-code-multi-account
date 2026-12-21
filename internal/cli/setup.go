@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -37,12 +38,85 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, data, mode)
 }
 
+// backup copies the files of a directory that rewriteHome changes to a folder inside it, which moves
+// along with the directory. It returns the name of that folder.
+func (e *Env) backup(dir, globalCfg string) (string, error) {
+	name := ".claude-code-multi-account-backup-" + e.Clock.Now().UTC().Format("20060102T150405Z")
+	// a backup folder left by an earlier attempt that stopped before the move is reused
+	if old, _ := filepath.Glob(filepath.Join(dir, ".claude-code-multi-account-backup-*")); len(old) > 0 {
+		sort.Strings(old)
+		name = filepath.Base(old[len(old)-1])
+	}
+	to := filepath.Join(dir, name)
+	if err := os.MkdirAll(to, 0o700); err != nil {
+		return "", err
+	}
+	copies := map[string]string{globalCfg: ".claude.json"}
+	for _, f := range setupFiles(dir) {
+		rel, err := filepath.Rel(dir, f)
+		if err != nil {
+			return "", err
+		}
+		copies[f] = rel
+	}
+	n := 0
+	for src, rel := range copies {
+		if fi, err := os.Stat(src); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if err := copyFile(src, filepath.Join(to, rel)); err != nil {
+			return "", fmt.Errorf("backup of %s failed: %w", src, err)
+		}
+		n++
+	}
+	e.printf("backed up %d file(s) to %s, which moves with the account", n, to)
+	return name, nil
+}
+
+// rewriteHome changes absolute paths below oldDir to newDir in the JSON files of the account that is
+// now in newDir.
+func (e *Env) rewriteHome(newDir, oldDir, backupDir string) {
+	total := 0
+	var manual []string
+	for _, f := range append(setupFiles(newDir), filepath.Join(newDir, ".claude.json")) {
+		res, err := rewriteFile(f, oldDir, newDir)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				e.errorf("warning: could not rewrite %s: %v (the backup is in %s)", f, err, backupDir)
+			}
+			continue
+		}
+		for _, m := range res.Manual {
+			manual = append(manual, f+": "+m)
+		}
+		if res.Symlink {
+			if res.N > 0 {
+				e.errorf("warning: %s is a symbolic link, not rewritten; it holds %d path(s) into %s to edit by hand", f, res.N, e.tilde(oldDir))
+			} else {
+				e.errorf("warning: %s is a symbolic link, not rewritten (it holds no path into %s)", f, e.tilde(oldDir))
+			}
+			continue
+		}
+		if res.N > 0 {
+			e.printf("rewrote %d path(s) in %s", res.N, f)
+			total += res.N
+		}
+	}
+	e.printf("rewrote %d path(s) in total", total)
+	if len(manual) > 0 {
+		e.printf("these values name %s with ~ or $HOME and need a manual edit:", e.tilde(oldDir))
+		for _, m := range manual {
+			e.printf("  %s", m)
+		}
+	}
+}
+
 type linkFix struct{ path, target, newTarget string }
 
 // scanLinks finds symbolic links in dir (top level), dir/skills, dir/agents and dir/commands whose
-// absolute target starts with <home>/.claude/.
-func scanLinks(home, dir, newName string) []linkFix {
-	old := filepath.Join(home, ".claude") + "/"
+// absolute target is below oldDir.
+func scanLinks(dir, oldDir, newDir string) []linkFix {
+	old := oldDir + string(filepath.Separator)
 	var out []linkFix
 	for _, d := range []string{dir, filepath.Join(dir, "skills"), filepath.Join(dir, "agents"), filepath.Join(dir, "commands")} {
 		ents, err := os.ReadDir(d)
@@ -59,7 +133,7 @@ func scanLinks(home, dir, newName string) []linkFix {
 			if err != nil || !strings.HasPrefix(t, old) {
 				continue
 			}
-			out = append(out, linkFix{p, t, filepath.Join(home, ".claude-"+newName) + "/" + strings.TrimPrefix(t, old)})
+			out = append(out, linkFix{p, t, filepath.Join(newDir, strings.TrimPrefix(t, old))})
 		}
 	}
 	return out
@@ -87,8 +161,9 @@ func cmdSetup(e *Env, args []string) int {
 	name := p.Pos[0]
 	in := e.Inputs()
 	// 1. refuse unless every precondition holds
-	if e.Platform != ma.PlatformLinux {
-		e.errorf("error: setup is Linux only for now (the login is not a file on %s)", e.Platform)
+	if e.Platform == ma.PlatformDarwin {
+		e.errorf("error: there is no active account to switch on macOS, since the login of ~/.claude is not a file.")
+		e.errorf("Use accounts side by side instead: `ccma create <name>`, `ccma run <name>` and `ccma claim`.")
 		return 1
 	}
 	if !ma.ValidName(name) || name == ma.DefaultName {
@@ -129,100 +204,49 @@ func cmdSetup(e *Env, args []string) int {
 	}
 	// 2. pre-0.3 leftovers
 	e.reportLegacy()
-	// 3. backup
+	// 3. backup, inside the directory so it moves along
 	claudeDir := filepath.Join(e.Home, ".claude")
-	stamp := e.Clock.Now().UTC().Format("20060102T150405Z")
-	backupName := ".claude-code-multi-account-backup-" + stamp
-	// a backup folder left by an earlier attempt that stopped before Adopt is reused
-	if old, _ := filepath.Glob(filepath.Join(claudeDir, ".claude-code-multi-account-backup-*")); len(old) > 0 {
-		sort.Strings(old)
-		backupName = filepath.Base(old[len(old)-1])
-	}
-	backupDir := filepath.Join(claudeDir, backupName)
-	type item struct{ src, rel string }
-	var items []item
-	for _, f := range setupFiles(claudeDir) {
-		items = append(items, item{f, strings.TrimPrefix(f, claudeDir+"/")})
-	}
 	globalCfg := filepath.Join(e.Home, ".claude.json")
 	if _, err := os.Lstat(globalCfg); err != nil {
 		globalCfg = filepath.Join(claudeDir, ".claude.json")
 	}
-	items = append(items, item{globalCfg, ".claude.json"})
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+	backupName, err := e.backup(claudeDir, globalCfg)
+	if err != nil {
 		return e.fail(err)
 	}
-	backed := 0
-	for _, it := range items {
-		if fi, err := os.Stat(it.src); err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		if err := copyFile(it.src, filepath.Join(backupDir, it.rel)); err != nil {
-			e.errorf("error: backup of %s failed: %v", it.src, err)
-			return 1
-		}
-		backed++
-	}
-	e.printf("backed up %d file(s) to %s (it moves with the account)", backed, filepath.Join(acct, backupName))
-	// 6. adopt (before the rewrites, so a refusal leaves everything but the backup untouched)
+	// 4. adopt (before the rewrites, so a refusal leaves everything but the backup untouched)
 	if _, err := ma.Adopt(in, name, ma.SlotOptions{}); err != nil {
-		e.errorf("Nothing was changed apart from the backup folder %s.", backupDir)
+		e.errorf("Nothing was changed apart from the backup folder %s.", filepath.Join(claudeDir, backupName))
 		return e.fail(err)
 	}
-	e.printf("adopted ~/.claude as %s; ~/.claude and ~/.claude.json are now links", acct)
-	// 4. rewrite absolute paths in the account's JSON files
-	from := filepath.Join(e.Home, ".claude") + "/"
-	to := acct + "/"
-	total := 0
-	var manual, symlinks []string
-	for _, f := range append(setupFiles(acct), filepath.Join(acct, ".claude.json")) {
-		res, err := rewriteFile(f, from, to)
-		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				e.errorf("warning: could not rewrite %s: %v (the backup is in %s)", f, err, filepath.Join(acct, backupName))
-			}
-			continue
-		}
-		for _, m := range res.Manual {
-			manual = append(manual, f+": "+m)
-		}
-		if res.Symlink {
-			symlinks = append(symlinks, f)
-			if res.N > 0 {
-				e.errorf("warning: %s is a symbolic link, not rewritten; it holds %d path(s) into ~/.claude/ to edit by hand", f, res.N)
-			} else {
-				e.errorf("warning: %s is a symbolic link, not rewritten (it holds no path into ~/.claude/)", f)
-			}
-			continue
-		}
-		if res.N > 0 {
-			e.printf("rewrote %d path(s) in %s", res.N, f)
-			total += res.N
-		}
+	h, err := e.home(name)
+	if err != nil {
+		return e.fail(err)
 	}
-	e.printf("rewrote %d path(s) in total", total)
-	if len(manual) > 0 {
-		e.printf("these values use ~ or $HOME and need a manual edit (they follow the slot, not this account):")
-		for _, m := range manual {
-			e.printf("  %s", m)
-		}
+	if h == nil {
+		e.errorf("error: %s was adopted but cannot be found", name)
+		return 1
 	}
-	// 5. links in accounts that point at ~/.claude/
-	e.fixLinks(name, acct, p.Bools["yes"])
-	// 7. what next
+	dir := h.ConfigDir
+	backupDir := filepath.Join(dir, backupName)
+	e.printf("adopted ~/.claude as %s, in %s; ~/.claude and ~/.claude.json are now links", name, dir)
+	// 5. absolute paths in the account's JSON files, and links in accounts that point at ~/.claude
+	e.rewriteHome(dir, claudeDir, backupDir)
+	e.fixLinks(claudeDir, dir, p.Bools["yes"])
+	// 6. what next
 	e.printf("")
 	e.printf("next: run `ccma shim` to see how to make plain `claude` pin itself to the active account.")
-	e.printf("to undo (with no Claude Code process running): remove the links ~/.claude and ~/.claude.json,")
-	e.printf("then `mv %s ~/.claude` and `mv ~/.claude/.claude.json ~/.claude.json`.", acct)
-	e.printf("the original files are in %s (inside the adopted account, so after the move", filepath.Join(acct, backupName))
+	e.printf("to undo (with no Claude Code process running): remove the links ~/.claude, ~/.claude.json and")
+	e.printf("%s, then `mv %s ~/.claude` and `mv ~/.claude/.claude.json ~/.claude.json`.", e.tilde(acct), dir)
+	e.printf("the original files are in %s (inside the adopted account, so after the move", backupDir)
 	e.printf("they are in ~/.claude/%s): copy them back over the rewritten ones.", backupName)
-	e.printf("undo also needs: paths rewritten to %s/ in settings.json, plugins/*.json and .claude.json", acct)
-	e.printf("(restore those files from the backup) and any repointed links in other accounts (point")
-	e.printf("them back at ~/.claude/...). The backup folder can be deleted once you are sure.")
+	e.printf("undo also needs: any repointed links in other accounts pointed back at ~/.claude/... The backup")
+	e.printf("folder can be deleted once you are sure.")
 	return 0
 }
 
-func (e *Env) fixLinks(newName, newDir string, yes bool) {
+// fixLinks offers to repoint the links in any account that lead below oldDir, which moved to newDir.
+func (e *Env) fixLinks(oldDir, newDir string, yes bool) {
 	dirs := []string{newDir}
 	if list, err := ma.List(e.Inputs()); err == nil {
 		for _, a := range list.Accounts {
@@ -233,14 +257,14 @@ func (e *Env) fixLinks(newName, newDir string, yes bool) {
 	}
 	var fixes []linkFix
 	for _, d := range dirs {
-		fixes = append(fixes, scanLinks(e.Home, d, newName)...)
+		fixes = append(fixes, scanLinks(d, oldDir, newDir)...)
 	}
 	sort.Slice(fixes, func(i, j int) bool { return fixes[i].path < fixes[j].path })
 	if len(fixes) == 0 {
-		e.printf("no links point into ~/.claude/")
+		e.printf("no links point into %s", e.tilde(oldDir))
 		return
 	}
-	e.printf("links that point into ~/.claude/ (which is now whichever account is active):")
+	e.printf("links that point into %s:", e.tilde(oldDir))
 	for _, f := range fixes {
 		e.printf("  %s -> %s  (would become %s)", f.path, f.target, f.newTarget)
 	}

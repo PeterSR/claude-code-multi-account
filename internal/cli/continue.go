@@ -131,6 +131,11 @@ func cmdContinue(e *Env, args []string) int {
 		return e.fail(err)
 	}
 	from, id := p.Strs["from"], ""
+	if from != "" {
+		if from, err = e.account(from); err != nil {
+			return e.fail(err)
+		}
+	}
 	for _, r := range rows {
 		if strings.HasPrefix(r.ID, "agent-") || (from != "" && r.Account != from) {
 			continue // agent-: subagent transcripts of older versions
@@ -145,12 +150,17 @@ func cmdContinue(e *Env, args []string) int {
 	c := e.choiceFor(from)
 	var target string
 	if len(p.Pos) == 1 {
-		target = p.Pos[0]
+		if target, err = e.account(p.Pos[0]); err != nil {
+			return e.fail(err)
+		}
 	} else if target, err = e.next(c, from, e.sessionModel(from, id)); err != nil {
 		return e.fail(err)
 	}
 	if target == "" {
 		e.errorf("no other account is available")
+		return 1
+	}
+	if !e.mayLaunch(target) {
 		return 1
 	}
 	res, code := e.moveSession(from+":"+id, target, "Continue the newest session here ("+from+":"+id+") as "+target+"?",

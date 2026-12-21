@@ -14,7 +14,11 @@ func cmdMove(e *Env, args []string) int {
 		e.errorf("usage: ccma move [account:]<session-id> <account> [--yes] [--allow-org-change]")
 		return 2
 	}
-	ref, code := e.moveSource(p.Pos[0], p.Pos[1])
+	target, err := e.account(p.Pos[1])
+	if err != nil {
+		return e.fail(err)
+	}
+	ref, code := e.moveSource(p.Pos[0], target)
 	if code != 0 {
 		return code
 	}
@@ -22,7 +26,7 @@ func cmdMove(e *Env, args []string) int {
 	if m == nil {
 		m = libMover{}
 	}
-	return m.Move(e, ref, p.Pos[1], p.Bools["yes"], p.Bools["allow-org-change"])
+	return m.Move(e, ref, target, p.Bools["yes"], p.Bools["allow-org-change"])
 }
 
 // moveSource reads what to move. A bare id stands for the one other account that holds the session:
@@ -35,17 +39,13 @@ func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
 		}
 		return ref, 0
 	}
-	to, err := ma.SelectAccounts(e.Inputs(), []string{target})
-	if err != nil {
-		return ma.SessionRef{}, e.fail(err)
-	}
 	_, locs, err := e.locate(s)
 	if err != nil {
 		return ma.SessionRef{}, e.fail(err)
 	}
 	var from []string
 	for _, l := range locs {
-		if l.Account != to[0].Name && !slices.Contains(from, l.Account) {
+		if l.Account != target && !slices.Contains(from, l.Account) {
 			from = append(from, l.Account)
 		}
 	}

@@ -37,7 +37,7 @@ func (e *Env) choose(args []string) (*choice, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &choice{why: describeSource(res), bound: res.Source != ma.SourceDefault, candidates: res.Candidates}
+	c := &choice{why: describeSource(res), bound: res.Source != ma.SourceDefault, candidates: e.allKnown(res.Candidates)}
 	var first string
 	var pick *ma.PickResult
 	switch {
@@ -65,11 +65,20 @@ func (e *Env) choose(args []string) (*choice, error) {
 		c.name, c.warning = first, "every account listed for this directory is limited; using "+first
 		return c, nil
 	}
-	c.name = *pick.Account
-	if c.name != *res.Account {
-		c.why += "; " + *res.Account + " is " + e.availability(*res.Account, c.model)
+	c.name = e.known(*pick.Account)
+	if c.name != first {
+		c.why += "; " + first + " is " + e.availability(first, c.model)
 	}
 	return c, nil
+}
+
+// allKnown turns the references of a list into names. One that leads nowhere stays as it is.
+func (e *Env) allKnown(refs []string) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = e.known(r)
+	}
+	return out
 }
 
 func (e *Env) choosePool(c *choice, args []string) (*choice, error) {

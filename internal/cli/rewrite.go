@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
-// homeRefs are spellings of the home directory that setup cannot rewrite safely; values holding
-// one next to ".claude/" are listed for a manual edit.
-var homeRefs = []string{"~/.claude/", "$HOME/.claude/", "${HOME}/.claude/"}
+// homeRefs are spellings of a directory in the home directory that cannot be rewritten safely; values
+// holding one are listed for a manual edit.
+func homeRefs(dir string) []string {
+	base := "/" + path.Base(filepath.ToSlash(dir)) + "/"
+	return []string{"~" + base, "$HOME" + base, "${HOME}" + base}
+}
 
 // replaceAll replaces every occurrence of from in s by to, except where the character before the
 // match is part of a longer name (so "/mnt/home/u/.claude/" is not "/home/u/.claude/").
@@ -39,7 +43,7 @@ func replaceAll(s, from, to string) (string, int) {
 // rewriteJSONPrefix rewrites every occurrence of from inside every JSON string value (never an
 // object key) to to. It works on the text, so key order, spacing and numbers stay exactly as they
 // were. It returns the new text, the number of values changed and the values (shortened) that
-// contain a ~, $HOME or ${HOME} spelling of ".claude/" and need a manual edit.
+// contain a ~, $HOME or ${HOME} spelling of from and need a manual edit.
 func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, []string, error) {
 	if !json.Valid(data) {
 		return nil, 0, nil, fmt.Errorf("not valid JSON")
@@ -47,6 +51,7 @@ func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, []string, err
 	var out bytes.Buffer
 	n := 0
 	var manual []string
+	refs := homeRefs(from)
 	for i := 0; i < len(data); {
 		c := data[i]
 		if c != '"' {
@@ -70,7 +75,7 @@ func rewriteJSONPrefix(data []byte, from, to string) ([]byte, int, []string, err
 		var s string
 		wrote := false
 		if !isKey && json.Unmarshal(raw, &s) == nil {
-			for _, h := range homeRefs {
+			for _, h := range refs {
 				if strings.Contains(s, h) {
 					manual = append(manual, shorten(s))
 					break
@@ -154,9 +159,9 @@ type rewriteResult struct {
 	Symlink bool
 }
 
-// rewriteFile applies rewriteJSONPrefix to a file and writes it back only when something changed.
+// rewriteFile changes paths below oldDir to newDir in the values of a JSON file and writes it back only when something changed.
 // A file that is itself a symbolic link is never written through; it is only scanned.
-func rewriteFile(path, from, to string) (rewriteResult, error) {
+func rewriteFile(path, oldDir, newDir string) (rewriteResult, error) {
 	var res rewriteResult
 	fi, err := os.Lstat(path)
 	if err != nil {
@@ -167,12 +172,18 @@ func rewriteFile(path, from, to string) (rewriteResult, error) {
 	if err != nil {
 		return res, err
 	}
-	out, n, manual, err := rewriteJSONPrefix(data, from, to)
+	out, n, manual, err := rewriteJSONPrefix(data, filepath.ToSlash(oldDir)+"/", filepath.ToSlash(newDir)+"/")
 	if err != nil {
 		return res, err
 	}
 	res.N, res.Manual = n, manual
-	if n == 0 || res.Symlink {
+	if sep := string(filepath.Separator); sep != "/" { // both spellings are in use there
+		if out, n, _, err = rewriteJSONPrefix(out, oldDir+sep, newDir+sep); err != nil {
+			return res, err
+		}
+		res.N += n
+	}
+	if res.N == 0 || res.Symlink {
 		return res, nil
 	}
 	return res, writeFileAtomic(path, out)

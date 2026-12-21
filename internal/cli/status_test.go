@@ -32,5 +32,5 @@ func TestStatusGroupsNamesByLogin(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 	f.run("status")
-	contains(t, f.out.String(), "account uuid-per  organization org-pers: personal, second")
+	contains(t, f.out.String(), "(uuid-per.org-pers)\n   personal  available\n   second  available\n", " * work", "not signed in\n   empty")
 }

@@ -5,7 +5,8 @@ import "strings"
 const usage = `usage: ccma <command> [args]
 
 commands:
-  setup <name> [--yes]                 adopt ~/.claude as ~/.claude-<name> and create the slot
+  create <name>                        make a new account to sign in to
+  setup <name> [--yes]                 give ~/.claude a name and make it the switchable active account
   status [--json]                      slot, accounts, limits, sessions, blockers
   use <account> [--stop]               switch the slot
   run [account|@pool] [-- args]        launch claude; without an account, the directory's or the active one
@@ -15,6 +16,9 @@ commands:
   which                                the account this directory leads to, and why
   claim <account> [DIR]                tie a directory to an account (unclaim releases it)
   exec [-- args]                       what the shim calls: like run, but replaces itself with claude
+  alias add|rename|remove              give an account another name, or change or remove one
+  move-home <account> [--yes]          move an account to its fixed place, so its names can change
+  confirm <account>                    accept who is signed in as the one the account is meant for
   shim                                 print the shell function and PATH wrapper instructions
   find [account:]<session-id>          locate a session in every account, or in one
   sessions [--cwd DIR]                 sessions of a directory in every account
@@ -23,6 +27,8 @@ commands:
   limits statusline [-- cmd args]      status line wrapper that records rate limits
   limits hook                          StopFailure hook that records rate limits
   context [hook]                       what Claude should know about the accounts; hook adds it to a session
+
+An <account> is a name, a home id (h.<12 digits>), or the ids of the login: <account id>[.<organization id>].
 `
 
 // Run dispatches a command line (without the program name) and returns the exit code.
@@ -36,6 +42,14 @@ func Run(e *Env, args []string) int {
 	case "help", "-h", "--help":
 		e.printf("%s", strings.TrimRight(usage, "\n"))
 		return 0
+	case "create":
+		return cmdCreate(e, rest)
+	case "alias":
+		return cmdAlias(e, rest)
+	case "move-home":
+		return cmdMoveHome(e, rest)
+	case "confirm":
+		return cmdConfirm(e, rest)
 	case "setup":
 		return cmdSetup(e, rest)
 	case "status":

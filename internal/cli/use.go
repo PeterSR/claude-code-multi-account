@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -24,6 +26,16 @@ func describe(ps []CProc) string {
 	return strings.Join(parts, "\n  ")
 }
 
+// slotIsDirect says whether ~/.claude links to the account's own directory.
+func (e *Env) slotIsDirect(name string) bool {
+	h, err := e.home(name)
+	if err != nil || h == nil {
+		return true
+	}
+	t, err := os.Readlink(filepath.Join(e.Home, ".claude"))
+	return err == nil && strings.EqualFold(filepath.Clean(t), filepath.Clean(h.ConfigDir))
+}
+
 func cmdUse(e *Env, args []string) int {
 	p, err := parseArgs(args, []string{"stop"}, nil)
 	if err != nil || len(p.Pos) != 1 {
@@ -41,14 +53,15 @@ func cmdUse(e *Env, args []string) int {
 		return 1
 	}
 	from := *slot.Name
-	if !ma.ValidName(target) || target == ma.DefaultName {
+	if target == ma.DefaultName {
 		e.errorf("error: %q is not a named account", target)
 		return 1
 	}
-	if _, err := ma.Identity(in, target); err != nil { // gate: exists and ok
+	if target, err = e.account(target); err != nil {
 		return e.fail(err)
 	}
-	if target == from {
+	// ~/.claude can lead to it through one of its names, which then cannot be changed
+	if target == e.known(from) && e.slotIsDirect(target) {
 		e.printf("%s is already active", target)
 		return 0
 	}
