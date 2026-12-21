@@ -51,9 +51,7 @@ func (e *Env) supervise(l launch) int {
 		if signaled || hop >= maxHops {
 			return code // stopped from outside: never start another one
 		}
-		if u, err := ma.Usage(e.Inputs(), l.account); err == nil {
-			e.recordFor(l.account, ma.LimitFromUsage(u, e.Clock.Now()))
-		}
+		e.recordFromUsage(l.account)
 		until := e.limitedUntil(l.account)
 		if until.IsZero() || wasLimited {
 			return code // not limited, or the user already chose to run it while limited

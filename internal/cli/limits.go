@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,64 +37,6 @@ func cmdLimits(e *Env, args []string) int {
 	}
 	e.errorf("%s", limitsUsage)
 	return 2
-}
-
-func (e *Env) statuslineDir() string {
-	return filepath.Join(ma.OSDirs(e.Inputs()).State, "statusline")
-}
-
-// storePayload writes the payload for a session by a temporary sibling and a rename (B5).
-func (e *Env) storePayload(sessionID string, data []byte) error {
-	dir := e.statuslineDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// no fsync: the payload is rewritten on every status line refresh and is only a cache
-	err := writeFileAtomicSync(filepath.Join(dir, sessionID+".json"), data, false)
-	e.cleanStatuslineDir(dir)
-	return err
-}
-
-// cleanStatuslineDir removes temporary files older than 10 minutes and payloads older than 7 days.
-// It is one directory listing, done at most once per run.
-func (e *Env) cleanStatuslineDir(dir string) {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	now := e.Clock.Now()
-	for _, en := range ents {
-		name := en.Name()
-		var maxAge time.Duration
-		switch {
-		case strings.Contains(name, ".ccma-tmp-"):
-			maxAge = 10 * time.Minute
-		case strings.HasSuffix(name, ".json"):
-			maxAge = 7 * 24 * time.Hour
-		default:
-			continue
-		}
-		fi, err := en.Info()
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		if now.Sub(fi.ModTime()) > maxAge {
-			_ = os.Remove(filepath.Join(dir, name))
-		}
-	}
-}
-
-// loadPayload returns the stored payload of a session, nil when there is none.
-func (e *Env) loadPayload(sessionID string) any {
-	b, err := os.ReadFile(filepath.Join(e.statuslineDir(), sessionID+".json"))
-	if err != nil {
-		return nil
-	}
-	var v any
-	if json.Unmarshal(b, &v) != nil {
-		return nil
-	}
-	return v
 }
 
 // runningAccount is the account this process runs under, from its environment. A default that is
@@ -180,15 +120,6 @@ func alreadyRecorded(known []ma.LimitInfo, en ma.LimitEntry) bool {
 	return false
 }
 
-func sessionOf(v any) string {
-	if m, ok := v.(map[string]any); ok {
-		if s, ok := m["session_id"].(string); ok && sessionIDRe.MatchString(s) {
-			return s
-		}
-	}
-	return ""
-}
-
 // limitsStatusline never fails loudly: the user's own command runs first and its output is
 // printed, then the limits are recorded. Whatever goes wrong, even a panic, is noted on stderr
 // and the exit code is 0.
@@ -219,16 +150,20 @@ func limitsStatusline(e *Env, args []string) (code int) {
 	}
 	var payload any
 	if json.Unmarshal(stdin, &payload) == nil {
-		if sid := sessionOf(payload); sid != "" {
-			if err := e.storePayload(sid, stdin); err != nil {
-				e.errorf("ccma: cannot store the payload: %v", err)
-			}
-		}
 		e.record(ma.LimitFromStatusLine(payload, e.Clock.Now()))
 	}
 	return 0
 }
 
+// recordFromUsage records the limits in the usage Claude Code cached for the account, if any.
+func (e *Env) recordFromUsage(name string) {
+	if u, err := ma.Usage(e.Inputs(), name); err == nil {
+		e.recordFor(name, ma.LimitFromUsage(u, e.Clock.Now()))
+	}
+}
+
+// limitsHook handles a StopFailure hook. The hook says that a limit was met but not until when, so
+// the cached usage is read. It always returns 0.
 func limitsHook(e *Env) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -246,11 +181,15 @@ func limitsHook(e *Env) (code int) {
 		e.errorf("ccma: hook input is not JSON")
 		return 0
 	}
-	var last any
-	if sid := sessionOf(input); sid != "" {
-		last = e.loadPayload(sid)
+	if m, ok := input.(map[string]any); !ok || m["error"] != "rate_limit" {
+		return 0
 	}
-	e.record(ma.LimitFromStopFailure(input, last, e.Clock.Now()))
+	name, err := e.runningAccount()
+	if err != nil {
+		e.errorf("ccma: cannot resolve the account: %v", err)
+		return 0
+	}
+	e.recordFromUsage(name)
 	return 0
 }
 

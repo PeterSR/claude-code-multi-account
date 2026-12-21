@@ -222,7 +222,7 @@ func TestLinuxChainFixture(t *testing.T) {
 	}
 }
 
-func TestStatuslineSkipsIdenticalEntryAndCleansUp(t *testing.T) {
+func TestStatuslineSkipsIdenticalEntry(t *testing.T) {
 	f := limitsFixture(t)
 	payload := limitedPayload("s1", 100, 3600)
 	f.e.Stdin = strings.NewReader(payload)
@@ -237,23 +237,6 @@ func TestStatuslineSkipsIdenticalEntryAndCleansUp(t *testing.T) {
 	second := limitsOf(t, f, "personal")
 	if len(second) != 1 || *second[0].UpdatedAt != *first[0].UpdatedAt {
 		t.Fatalf("rewritten: %+v vs %+v", second, first)
-	}
-	// stale files
-	dir := filepath.Join(f.home, "state/claude-code-multi-account/statusline")
-	old := f.clock.t.Add(-8 * 24 * time.Hour)
-	recent := f.clock.t.Add(-time.Hour)
-	for name, mt := range map[string]time.Time{"oldpayload.json": old, "recent.json": recent, ".s.json.ccma-tmp-1": f.clock.t.Add(-time.Hour), ".s.json.ccma-tmp-2": f.clock.t.Add(-time.Minute)} {
-		p := filepath.Join(dir, name)
-		must(t, os.WriteFile(p, []byte("{}"), 0o600))
-		must(t, os.Chtimes(p, mt, mt))
-	}
-	f.e.Stdin = strings.NewReader(payload)
-	f.run("limits", "statusline")
-	for name, want := range map[string]bool{"oldpayload.json": false, "recent.json": true, ".s.json.ccma-tmp-1": false, ".s.json.ccma-tmp-2": true, "s1.json": true} {
-		_, err := os.Stat(filepath.Join(dir, name))
-		if (err == nil) != want {
-			t.Errorf("%s exists=%v want %v", name, err == nil, want)
-		}
 	}
 }
 

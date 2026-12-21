@@ -61,9 +61,9 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma find <id>` | Spec B4 `LocateSession` across all accounts. |
 | `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
 | `ccma move <account:id> <account> [--yes] [--allow-org-change]` | Spec B8 `PlanMove` then `MoveSession`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
-| `ccma limits statusline [-- cmd args]` | Status line wrapper: stores the payload (spec B5 path), records limits for the session's account, then runs the user's own status line command with the same stdin and prints its output. |
+| `ccma limits statusline [-- cmd args]` | Optional status line wrapper: runs the user's own status line command with the same stdin, prints its output, then records limits for the session's account. |
 | `ccma limits set <account> --until WHEN`, `ccma limits clear <account>` | Record or forget limits by hand (B5). |
-| `ccma limits hook` | `StopFailure` hook: records a limit from the stored payload. |
+| `ccma limits hook` | Optional `StopFailure` hook: on a `rate_limit` error, records what the usage Claude Code cached says. |
 
 ### The directory's choice
 
@@ -75,7 +75,8 @@ binding that cannot be resolved is an error and nothing starts.
 ### Continuing at a limit
 
 - The offer comes only when the account was available before the run and is limited after it. Limits
-  come from the status line wrapper, the hook, and the usage Claude Code cached (not when stale).
+  come from the account's state file, whoever wrote it, and the usage Claude Code cached (not when
+  stale), which `run` reads itself. The status line wrapper and the hook are not needed for this.
 - The session is the one Claude Code last recorded for the child's pid, else the newest session of
   the directory written during the run.
 - Never after a signal ended the run, and at most 10 times per `ccma run`.
@@ -117,11 +118,10 @@ Other behaviour fixed during implementation:
   `ccma exec` text or the absolute path of this executable in its first 64 KiB. When `exec` itself
   starts with `CCMA_EXEC=1`, it is strict: only a binary (or a node script) that does not mention
   `ccma` and `exec` is accepted, otherwise it exits 127 with a message instead of looping.
-- `limits statusline` runs the user's command first and prints its output, then stores the payload
-  (no fsync) and records limits with a 200 ms lock wait, skipping an entry that is already there
-  (same window, model, until). Everything is under a recover and the exit code is always 0; if the
-  environment cannot be set up, the command still runs unwrapped. Stale `.ccma-tmp-*` files
-  (10 minutes) and payloads (7 days) in the statusline directory are removed on each store.
+- `limits statusline` runs the user's command first and prints its output, then records limits with a
+  200 ms lock wait, skipping an entry that is already there (same window, model, until). Nothing is
+  stored. Everything is under a recover and the exit code is always 0; if the environment cannot be
+  set up, the command still runs unwrapped.
 - `limits` commands record a limit for `default` on the slot account when the slot is managed.
 
 ## Code layout

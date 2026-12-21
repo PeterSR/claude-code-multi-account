@@ -48,11 +48,6 @@ func TestStatuslineRecordsLimitAndPassesThrough(t *testing.T) {
 	if len(f.ran) != 1 || f.ran[0].Path != "mystatus" || strings.Join(f.ran[0].Args, " ") != "--flag" {
 		t.Fatalf("ran %+v", f.ran)
 	}
-	got, err := os.ReadFile(filepath.Join(f.home, "state/claude-code-multi-account/statusline", sid+".json"))
-	must(t, err)
-	if string(got) != payload {
-		t.Fatalf("stored %q", got)
-	}
 	ls := limitsOf(t, f, "personal")
 	if len(ls) != 1 || ls[0].Window != "five_hour" || ls[0].Until != "2026-12-21T13:00:00Z" || *ls[0].UpdatedBy != "ccma" {
 		t.Fatalf("limits %+v", ls)
@@ -60,8 +55,8 @@ func TestStatuslineRecordsLimitAndPassesThrough(t *testing.T) {
 	if len(limitsOf(t, f, "work")) != 0 {
 		t.Fatal("wrong account marked")
 	}
-	if fi, _ := os.Stat(filepath.Join(f.home, "state/claude-code-multi-account/statusline")); fi.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode %v", fi.Mode())
+	if _, err := os.Stat(filepath.Join(f.home, "state")); err == nil {
+		t.Fatal("the payload must not be stored")
 	}
 }
 
@@ -115,34 +110,27 @@ func TestStatuslineDefaultResolvesToSlotAccount(t *testing.T) {
 	}
 }
 
-func TestHookUsesStoredPayload(t *testing.T) {
+func TestHookUsesCachedUsage(t *testing.T) {
 	f := limitsFixture(t)
-	sid := "sess-2"
-	f.e.Stdin = strings.NewReader(limitedPayload(sid, 100, 7200))
-	f.run("limits", "statusline")
-	// clear the mark the statusline made, so only the hook can set it
-	_, err := ma.ClearLimited(f.e.Inputs(), "personal", "five_hour", nil)
-	must(t, err)
-	f.e.Stdin = strings.NewReader(`{"session_id":"` + sid + `","error":"rate_limit"}`)
+	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"accountUuid":"u"},"cachedUsageUtilization":{"accountUuid":"u","fetchedAtMs":`+
+		itoa(int(epoch.UnixMilli()))+`,"utilization":{"five_hour":{"utilization":100,"resets_at":"2026-12-21T14:00:00Z"}}}}`)
+	// other errors and input that is not understood record nothing
+	for _, in := range []string{`{"error":"server_error"}`, `garbage`, `null`} {
+		f.e.Stdin = strings.NewReader(in)
+		if code := f.run("limits", "hook"); code != 0 {
+			t.Fatal(code)
+		}
+	}
+	if len(limitsOf(t, f, "personal")) != 0 {
+		t.Fatal("recorded unexpectedly")
+	}
+	f.e.Stdin = strings.NewReader(`{"error":"rate_limit"}`)
 	if code := f.run("limits", "hook"); code != 0 {
 		t.Fatal(code)
 	}
 	ls := limitsOf(t, f, "personal")
 	if len(ls) != 1 || ls[0].Until != "2026-12-21T14:00:00Z" {
-		t.Fatalf("%+v", ls)
-	}
-	// other errors and unknown sessions record nothing
-	_, _ = ma.ClearLimited(f.e.Inputs(), "personal", "five_hour", nil)
-	f.e.Stdin = strings.NewReader(`{"session_id":"` + sid + `","error":"server_error"}`)
-	f.run("limits", "hook")
-	f.e.Stdin = strings.NewReader(`{"session_id":"unknown","error":"rate_limit"}`)
-	f.run("limits", "hook")
-	f.e.Stdin = strings.NewReader(`garbage`)
-	if code := f.run("limits", "hook"); code != 0 {
-		t.Fatal(code)
-	}
-	if len(limitsOf(t, f, "personal")) != 0 {
-		t.Fatal("recorded unexpectedly")
+		t.Fatalf("%+v %s", ls, f.errb.String())
 	}
 }
 

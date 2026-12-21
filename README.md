@@ -69,10 +69,13 @@ choice.
   and never reads or copies credentials.
 - The shim wrapper must live in its own directory. Never overwrite the real `claude` binary.
 
-## Status line and hook
+## Limits
 
-Wrap your own status line command so rate limits are recorded for the account the session runs
-under (settings.json):
+`ccma run` reads the usage Claude Code caches when a session ends, so it needs no setup to notice a
+limit. `ccma limits set` records one by hand.
+
+To also record limits during a session, or in sessions `ccma` did not start, add either or both of
+these to settings.json. They are independent of each other:
 
     "statusLine": {"type": "command", "command": "ccma limits statusline -- my-statusline"},
     "hooks": {"StopFailure": [{"hooks": [{"type": "command", "command": "ccma limits hook"}]}]}
