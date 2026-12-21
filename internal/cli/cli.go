@@ -10,6 +10,8 @@ commands:
   use <account> [--stop]               switch the slot
   run [account|@pool] [-- args]        launch claude; without an account, the directory's or the active one
   continue [account] [-- args]         continue this directory's newest session on another account
+  resume [account:]<id> [account]      resume a session where it is, or on another account
+  pickup [account:]<id> [account]      start a new conversation that reads where another one stopped
   which                                the account this directory leads to, and why
   claim <account> [DIR]                tie a directory to an account (unclaim releases it)
   exec [-- args]                       what the shim calls: like run, but replaces itself with claude
@@ -44,6 +46,10 @@ func Run(e *Env, args []string) int {
 		return cmdRun(e, rest)
 	case "continue":
 		return cmdContinue(e, rest)
+	case "resume":
+		return cmdResume(e, rest)
+	case "pickup":
+		return cmdPickup(e, rest)
 	case "which":
 		return cmdWhich(e, rest)
 	case "claim":

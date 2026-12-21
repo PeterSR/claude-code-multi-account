@@ -22,6 +22,8 @@ Or build from a clone:
     ccma use <account> [--stop]            switch the slot
     ccma run [account|@pool] [-- args]   launch claude; without an account, the directory's or the active one
     ccma continue [account] [-- args]    continue this directory's newest session on another account
+    ccma resume [account:]<id> [account] resume a session where it is, or on another account
+    ccma pickup [account:]<id> [account] start a new conversation that reads where another one stopped
     ccma which                           the account this directory leads to, and why
     ccma claim <account> [DIR]           tie a directory to an account (unclaim releases it)
     ccma exec [-- args]                  what the shim calls: like run, but replaces itself with claude
@@ -68,6 +70,18 @@ may be able to read the history.
 After a plain `claude`, run `ccma continue` in the same directory. A limit never stops you from
 starting an account, since extra usage may apply; the tool only prefers another when you gave it a
 choice.
+
+## Continue a session by its id
+
+    ccma resume <id>             the same conversation, on the account and in the directory it is in
+    ccma resume <id> personal    the same conversation, moved to personal first
+    ccma pickup <id>             a new conversation here, which reads the end of the old one and tells you
+                                 where it stopped
+
+The id can have its account in front, `work:<id>`. Without it every account is searched, and the newest
+copy is used. `pickup` leaves the session as it is, so it also works for one that is still running, and it
+uses the directory's account unless you name one. Both ask before another organization gets to see the
+conversation.
 
 ## Safety model
 

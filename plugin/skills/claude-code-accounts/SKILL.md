@@ -48,9 +48,8 @@ in, look:
    JSON lines and can be large, so extract these instead of reading the whole file.
 5. Say in a few lines where it stopped, check the files it worked on, and carry on. If its directory is not
    the current one, say so first.
-6. Mention how to resume the real conversation with its full context. In this account that is
-   `cd <directory> && claude --resume <id>`. In another account it is `ccma run <account> -- --resume <id>` in
-   that directory, or the move below to have it on this account.
+6. Mention that `ccma resume <id>` in a terminal resumes the real conversation with its full context, on the
+   account it is in, and `ccma resume <id> <account>` on another one.
 
 ## Continue a conversation on another account
 
@@ -78,7 +77,7 @@ directory. `ccma unclaim <account> [DIR]` releases it. It affects new sessions, 
 - `ccma use` switches the active account for everything that uses `~/.claude`. Never add `--stop`
   unasked: it ends other running sessions.
 - `ccma setup` moves `~/.claude`, and needs every Claude Code process stopped.
-- `ccma run` and `ccma continue` start an interactive `claude`.
+- `ccma run`, `ccma continue`, `ccma resume` and `ccma pickup` start an interactive `claude`.
 - Logging in: `ccma run <account>`, then `/login`.
 
 ## Never

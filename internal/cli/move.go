@@ -118,13 +118,8 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 		return nil, 1
 	}
 	if plan.CrossesOrg != ma.TriFalse {
-		what := "belongs to another organization"
-		if plan.CrossesOrg == ma.TriUnknown {
-			what = "may belong to another organization (it cannot be told)"
-		}
-		e.printf("%s %s than this conversation has been sent to.", target, what)
-		e.printf("Its admins may be able to read the whole history once it continues there.")
-		if !allowOrg && !e.confirm("Move it to "+target+" anyway?", false) {
+		if !e.orgConsent(plan.CrossesOrg, target, "Its admins may be able to read the whole history once it continues there.",
+			"Move it to "+target+" anyway?", allowOrg) {
 			e.errorf("not moved; pass --allow-org-change to move without asking")
 			return nil, 1
 		}
@@ -137,4 +132,19 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 		return nil, e.fail(err)
 	}
 	return res, 0
+}
+
+// orgConsent asks before a conversation reaches another organization than it has been sent to. It
+// is true without a question when it does not.
+func (e *Env) orgConsent(crosses ma.Tri, target, consequence, question string, allowed bool) bool {
+	if crosses == ma.TriFalse {
+		return true
+	}
+	what := "belongs to another organization"
+	if crosses == ma.TriUnknown {
+		what = "may belong to another organization (it cannot be told)"
+	}
+	e.printf("%s %s than this conversation has been sent to.", target, what)
+	e.printf("%s", consequence)
+	return allowed || e.confirm(question, false)
 }

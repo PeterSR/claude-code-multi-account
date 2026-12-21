@@ -55,6 +55,8 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
 | `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |
+| `ccma resume [account:]<id> [account] [--yes] [--allow-org-change] [-- args]` | Resume the newest copy of a session in its own directory, after a `move` when another account is named. Refuses a session that is or may be running. |
+| `ccma pickup [account:]<id> [account] [--allow-org-change] [-- args]` | Start a new conversation in the current directory, on the named account or the directory's, with a prompt to read the end of the session's transcript, say where it stopped and wait. Copies nothing. `PlanMove` says whether it crosses organizations, which needs the same consent as a move. |
 | `ccma which` | The directory's choice, its reason, and the availability of each option. |
 | `ccma claim <account> [DIR]`, `ccma unclaim` | Spec A3 `Claim` and `Unclaim`. |
 | `ccma exec [-- args]` | What the shim calls: exec `claude` under the directory's choice. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
