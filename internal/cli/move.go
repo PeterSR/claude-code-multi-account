@@ -42,6 +42,14 @@ func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg boo
 		e.errorf("%s may be running (its process cannot be checked); stop it first", s)
 		return 1
 	}
+	switch plan.TargetStatus {
+	case "live":
+		e.errorf("%s has its own copy of this session running; stop it first", target)
+		return 1
+	case "unknown":
+		e.errorf("%s has a copy of this session that may be running; stop it first", target)
+		return 1
+	}
 	switch plan.TargetHolds {
 	case "diverged":
 		e.errorf("%s already holds a different, continued copy of this session; nothing was moved", target)

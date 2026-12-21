@@ -276,3 +276,13 @@ func TestMoveRefusesLive(t *testing.T) {
 	}
 	contains(t, f.errb.String(), "is running")
 }
+
+func TestMoveRefusesLiveTargetCopy(t *testing.T) {
+	f, id := moveFixture(t, "org-a")
+	f.e.LibProcs = libTable{live: map[int]string{4343: "1"}}
+	f.write(".claude-personal/sessions/4343.json", `{"pid":4343,"sessionId":"`+id+`","procStart":"1"}`)
+	if code := f.run("move", "work:"+id, "personal", "--yes"); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	contains(t, f.errb.String(), "own copy of this session running")
+}
