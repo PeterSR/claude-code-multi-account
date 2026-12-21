@@ -39,11 +39,12 @@ func cmdLimits(e *Env, args []string) int {
 	return 2
 }
 
-// recordHere notes limits for the login this process runs under, found from its environment. find
-// gets the resolution. Nothing is recorded when something else than that login is billed.
-func (e *Env) recordHere(find func(ma.Inputs, *ma.Resolution) []ma.LimitEntry) {
+// recordHere notes limits for the login of the session that payload, the input of a hook or status
+// line, comes from. find gets the resolution. Nothing is recorded when something else than that
+// login is billed.
+func (e *Env) recordHere(payload any, find func(ma.Inputs, *ma.Resolution) []ma.LimitEntry) {
 	in := e.Inputs()
-	res, err := ma.Resolve(in, ma.ResolveOptions{})
+	res, err := e.sessionResolution(transcriptOf(payload))
 	if err != nil {
 		e.errorf("ccma: cannot resolve the account: %v", err)
 		return
@@ -134,7 +135,7 @@ func limitsStatusline(e *Env, args []string) (code int) {
 	}
 	var payload any
 	if json.Unmarshal(stdin, &payload) == nil {
-		e.recordHere(func(ma.Inputs, *ma.Resolution) []ma.LimitEntry {
+		e.recordHere(payload, func(ma.Inputs, *ma.Resolution) []ma.LimitEntry {
 			return ma.LimitFromStatusLine(payload, e.Clock.Now())
 		})
 	}
@@ -180,7 +181,7 @@ func limitsHook(e *Env) (code int) {
 	if m, ok := input.(map[string]any); !ok || m["error"] != "rate_limit" {
 		return 0
 	}
-	e.recordHere(func(in ma.Inputs, res *ma.Resolution) []ma.LimitEntry {
+	e.recordHere(input, func(in ma.Inputs, res *ma.Resolution) []ma.LimitEntry {
 		u, err := ma.UsageFor(in, res)
 		if err != nil {
 			e.errorf("ccma: cannot read the usage: %v", err)
