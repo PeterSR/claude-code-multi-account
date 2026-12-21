@@ -3,6 +3,8 @@ package cli
 import (
 	"path/filepath"
 	"strings"
+
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
 // shimDir is the directory holding the PATH wrapper: $XDG_DATA_HOME/claude-code-multi-account/bin, else
@@ -19,6 +21,11 @@ func cmdShim(e *Env, args []string) int {
 	if len(args) != 0 {
 		e.errorf("usage: ccma shim")
 		return 2
+	}
+	if e.Platform == ma.PlatformWin32 {
+		e.printf("# PowerShell: add to the file that $PROFILE names")
+		e.printf("function claude { ccma exec -- @args }")
+		return 0
 	}
 	dir := e.shimDir()
 	e.printf("# bash or zsh: add to ~/.bashrc or ~/.zshrc")

@@ -31,9 +31,8 @@ func (e *Env) findClaude() (string, error) {
 		if dir == "" {
 			continue
 		}
-		cand := filepath.Join(dir, "claude")
-		fi, err := os.Stat(cand)
-		if err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
+		cand := e.claudeIn(dir)
+		if cand == "" {
 			continue
 		}
 		real, err := filepath.EvalSymlinks(cand)
@@ -43,7 +42,7 @@ func (e *Env) findClaude() (string, error) {
 		if self != "" && real == self {
 			continue
 		}
-		if filepath.Base(real) == "ccma" || e.isWrapper(cand, strict) {
+		if strings.TrimSuffix(filepath.Base(real), ".exe") == "ccma" || e.isWrapper(cand, strict) {
 			continue
 		}
 		return cand, nil
@@ -52,6 +51,22 @@ func (e *Env) findClaude() (string, error) {
 		return "", errors.New("no real claude found on PATH (CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC=1: wrappers that call ccma are skipped)")
 	}
 	return "", errors.New("no claude found on PATH")
+}
+
+// claudeIn is the program that claude starts from a directory of PATH, empty when it has none.
+func (e *Env) claudeIn(dir string) string {
+	names := []string{"claude"}
+	if e.Platform == ma.PlatformWin32 {
+		names = []string{"claude.exe", "claude.cmd"} // no execute bits there, the extension says it
+	}
+	for _, n := range names {
+		p := filepath.Join(dir, n)
+		fi, err := os.Stat(p)
+		if err == nil && fi.Mode().IsRegular() && (e.Platform == ma.PlatformWin32 || fi.Mode()&0o111 != 0) {
+			return p
+		}
+	}
+	return ""
 }
 
 // isWrapper reports whether the file is a script that calls ccma. In strict mode it also rejects

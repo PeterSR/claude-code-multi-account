@@ -99,6 +99,19 @@ func TestFindClaudeSkipsSelfAndShims(t *testing.T) {
 	}
 }
 
+func TestFindClaudeOnWindows(t *testing.T) {
+	f := newFixture(t)
+	f.e.Platform = ma.PlatformWin32
+	f.write("a/claude", "#!/bin/sh\n") // the npm package has this next to claude.cmd
+	want := f.write("b/claude.exe", "MZ\x00")
+	f.e.Vars["PATH"] = f.home + "/a:" + f.home + "/b"
+	if got, err := f.e.findClaude(); err != nil || got != want {
+		t.Fatalf("%q %v", got, err)
+	}
+	f.run("shim")
+	contains(t, f.out.String(), "function claude { ccma exec -- @args }")
+}
+
 func TestRunAccountAndPool(t *testing.T) {
 	f := useFixture(t)
 	_, real := realClaude(t, f)

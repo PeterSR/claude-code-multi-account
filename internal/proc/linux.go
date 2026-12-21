@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
 )
 
 // Linux reads a /proc style directory. Root is "/proc" for real use; tests point it at a fixture.
@@ -36,8 +35,7 @@ func (l *Linux) List() ([]Proc, error) {
 			continue
 		}
 		if l.UID >= 0 {
-			st, ok := fi.Sys().(*syscall.Stat_t)
-			if !ok || int(st.Uid) != l.UID {
+			if uid, ok := ownerOf(fi); !ok || uid != l.UID {
 				continue
 			}
 		}

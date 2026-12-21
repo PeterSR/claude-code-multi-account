@@ -136,8 +136,8 @@ func exists(path string) bool {
 
 // tilde shortens a path below the home directory.
 func (e *Env) tilde(path string) string {
-	if rest, ok := strings.CutPrefix(path, e.Home+"/"); ok {
-		return "~/" + rest
+	if rest, ok := strings.CutPrefix(path, e.Home+string(filepath.Separator)); ok {
+		return "~/" + filepath.ToSlash(rest)
 	}
 	return path
 }

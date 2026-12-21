@@ -26,20 +26,20 @@ func main() {
 	self := os.Getpid()
 	exe, _ := os.Executable()
 	e := &cli.Env{
-		Home: in.Home, Cwd: in.Cwd, Platform: in.Platform, Vars: in.Env,
+		Home: in.Home, Cwd: in.Cwd, Platform: in.Platform, Vars: normalizeEnv(in.Env),
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 		Interactive: isTerminal(os.Stdin),
 		Terminal:    isTerminal(os.Stdin) && isTerminal(os.Stdout),
-		Procs:       proc.NewLinux(), LibProcs: in.Processes, FS: in.FS, Clock: ma.SystemClock{},
+		Procs:       proc.New(), LibProcs: in.Processes, FS: in.FS, Clock: ma.SystemClock{},
 		Sleep: time.Sleep,
 		// The real signaller refuses pid 1, anything below and this process itself.
 		Signal: func(pid int, sig syscall.Signal) error {
 			if pid <= 1 || pid == self {
 				return fmt.Errorf("refusing to signal pid %d", pid)
 			}
-			return syscall.Kill(pid, sig)
+			return kill(pid, sig)
 		},
-		Exec:  syscall.Exec,
+		Exec:  replace,
 		Spawn: spawn,
 		Run: func(s cli.RunSpec) error {
 			path, err := exec.LookPath(s.Path)

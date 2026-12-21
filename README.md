@@ -4,7 +4,8 @@ Switches Claude Code accounts that are stored by the
 [claude-code-multi-account spec](https://github.com/PeterSR/claude-code-multi-account-spec).
 Real accounts live in `~/.claude-<name>`. `~/.claude` and `~/.claude.json` are links to the active
 one (the spec's "slot"), so plain `claude`, IDE extensions and the desktop app follow a switch.
-Linux only for now. The command is `ccma`. See [DESIGN.md](DESIGN.md).
+The command is `ccma`. It builds for Linux, macOS and Windows, but
+has only been run on Linux; `setup` and `use` need Linux. See [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -118,6 +119,7 @@ these to settings.json. They are independent of each other, and the plugin alrea
 ## Development
 
     go vet ./... && gofmt -l . && go test ./...
+    scripts/check-platforms.sh      # compiles for Linux, macOS and Windows, amd64 and arm64
 
 Tests use a temporary home, a fake process table, a fake signaller and a fake exec. Nothing real
 is touched.
