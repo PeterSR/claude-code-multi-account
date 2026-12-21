@@ -3,7 +3,7 @@ package cli
 import "testing"
 
 func TestClassify(t *testing.T) {
-	h := "/home/u"
+	h := t.TempDir() // absolute on every system
 	cases := []struct {
 		name string
 		env  map[string]string
@@ -12,12 +12,12 @@ func TestClassify(t *testing.T) {
 		{"unset", map[string]string{}, Blocker},
 		{"nil env", nil, Blocker},
 		{"empty", map[string]string{"CLAUDE_CONFIG_DIR": ""}, Blocker},
-		{"slot path", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude"}, Blocker},
-		{"slot path trailing slash", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude/"}, Blocker},
-		{"account", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude-work"}, Pinned},
-		{"account but secure storage empty", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""}, Blocker},
-		{"account but secure storage slot", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/home/u/.claude"}, Blocker},
-		{"account and secure storage account", map[string]string{"CLAUDE_CONFIG_DIR": "/home/u/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/home/u/.claude-work"}, Pinned},
+		{"slot path", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude"}, Blocker},
+		{"slot path trailing slash", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude/"}, Blocker},
+		{"account", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude-work"}, Pinned},
+		{"account but secure storage empty", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""}, Blocker},
+		{"account but secure storage slot", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": h + "/.claude"}, Blocker},
+		{"account and secure storage account", map[string]string{"CLAUDE_CONFIG_DIR": h + "/.claude-work", "CLAUDE_SECURESTORAGE_CONFIG_DIR": h + "/.claude-work"}, Pinned},
 	}
 	for _, c := range cases {
 		if got, _ := classify(h, c.env); got != c.want {
