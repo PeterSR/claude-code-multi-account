@@ -53,8 +53,8 @@ An account has a fixed directory with a meaningless id, and names that lead to i
     ccma alias rename work nemlig       a new name; settings, sessions and login stay where they are
 
 `~/.claude-<name>` is a link to the directory, so scripts and other tools that use that path keep working. A
-directory `~/.claude-<name>` that you already have counts as an account as it is, but there the name is the
-directory. `ccma move-home <name>` moves it to a fixed place once, and leaves a link behind (not on macOS). It needs every Claude
+directory `~/.claude-<name>` that you already have counts as an account as it is, once Claude Code has run on it, but
+there the name is the directory. `ccma move-home <name>` moves it to a fixed place once, and leaves a link behind (not on macOS). It needs every Claude
 Code session closed, for as long as the move takes: they write to that path at any time. Moving a conversation
 (`ccma move`) is something else, and needs only that conversation closed.
 
@@ -109,6 +109,10 @@ The id can have its account in front, `work:<id>`. Without it every account is s
 copy is used. `pickup` leaves the session as it is, so it also works for one that is still running, and it
 uses the directory's account unless you name one. Both ask before another organization gets to see the
 conversation.
+
+A session can also be in a directory without an account name, such as `~/.claude-ClientA` or the one that
+`CLAUDE_CONFIG_DIR` leads to. `find` and `sessions` then show the directory. `resume` and `pickup` work, but the
+conversation cannot be moved to another account.
 
 ## Safety model
 

@@ -40,30 +40,33 @@ func cmdLimits(e *Env, args []string) int {
 }
 
 // recordHere notes limits for the login of the session that payload, the input of a hook or status
-// line, comes from. find gets the resolution. Nothing is recorded when something else than that
+// line, comes from. find gets the account. Nothing is recorded when something else than that
 // login is billed.
-func (e *Env) recordHere(payload any, find func(ma.Inputs, *ma.Resolution) []ma.LimitEntry) {
+func (e *Env) recordHere(payload any, find func(ma.Inputs, *ma.DetectedAccount) []ma.LimitEntry) {
 	in := e.Inputs()
-	res, err := e.sessionResolution(transcriptOf(payload))
+	var a *ma.DetectedAccount
+	d, err := ma.Detect(in, ma.DetectOptions{})
+	if err == nil {
+		a, err = e.sessionAccount(d, transcriptOf(payload))
+	}
 	if err != nil {
 		e.errorf("ccma: cannot resolve the account: %v", err)
 		return
 	}
-	if len(res.OverriddenBy) > 0 {
+	// OverriddenBy is about a start with LaunchEnv, which unsets this variable. This session has it.
+	if _, elsewhere := e.Vars[ma.EnvSecureStorageConfigDir]; elsewhere || len(a.OverriddenBy) > 0 {
 		return
 	}
-	entries := find(in, res)
+	entries := find(in, a)
 	if len(entries) == 0 {
 		return
 	}
 	var known []ma.LimitInfo
-	if res.Account != nil && res.Canonical {
-		if r, err := ma.Limits(in, *res.Account); err == nil {
-			known = r.Limits
-		}
+	if r, err := ma.LimitsFor(in, a); err == nil {
+		known = r.Limits
 	}
-	e.recordNew(known, entries, str(res.ConfigDir, "this session"), func(in ma.Inputs, en ma.LimitEntry) error {
-		_, err := ma.MarkLimitedFor(in, res, en)
+	e.recordNew(known, entries, a.ConfigDir, func(in ma.Inputs, en ma.LimitEntry) error {
+		_, err := ma.MarkLimitedFor(in, a, en)
 		return err
 	})
 }
@@ -126,7 +129,7 @@ func limitsStatusline(e *Env, args []string) (code int) {
 	}
 	if len(p.Rest) > 0 {
 		err := e.Run(RunSpec{
-			Path: p.Rest[0], Args: p.Rest[1:], Env: environ(e.Vars, nil, nil),
+			Path: p.Rest[0], Args: p.Rest[1:], Env: environ(e.Vars),
 			Stdin: bytes.NewReader(stdin), Stdout: e.Stdout, Stderr: e.Stderr,
 		})
 		if err != nil {
@@ -134,27 +137,29 @@ func limitsStatusline(e *Env, args []string) (code int) {
 		}
 	}
 	var payload any
-	if json.Unmarshal(stdin, &payload) == nil {
-		e.recordHere(payload, func(ma.Inputs, *ma.Resolution) []ma.LimitEntry {
-			return ma.LimitFromStatusLine(payload, e.Clock.Now())
-		})
+	if json.Unmarshal(stdin, &payload) != nil {
+		return 0
+	}
+	// most repaints have none, and then nothing has to be looked up
+	if entries := ma.LimitFromStatusLine(payload, e.Clock.Now()); len(entries) > 0 {
+		e.recordHere(payload, func(ma.Inputs, *ma.DetectedAccount) []ma.LimitEntry { return entries })
 	}
 	return 0
 }
 
 // recordFromUsage records the limits that the usage of the account shows, whoever provides it.
-func (e *Env) recordFromUsage(name string) {
+func (e *Env) recordFromUsage(a *ma.DetectedAccount) {
 	in := e.Inputs()
-	u, err := ma.Usage(in, name)
+	u, err := ma.UsageFor(in, a)
 	if err != nil {
 		return
 	}
 	var known []ma.LimitInfo
-	if r, err := ma.Limits(in, name); err == nil {
+	if r, err := ma.LimitsFor(in, a); err == nil {
 		known = r.Limits
 	}
-	e.recordNew(known, ma.LimitFromUsage(u, e.Clock.Now()), name, func(in ma.Inputs, en ma.LimitEntry) error {
-		_, err := ma.MarkLimited(in, name, en)
+	e.recordNew(known, ma.LimitFromUsage(u, e.Clock.Now()), a.Label, func(in ma.Inputs, en ma.LimitEntry) error {
+		_, err := ma.MarkLimitedFor(in, a, en)
 		return err
 	})
 }
@@ -181,8 +186,8 @@ func limitsHook(e *Env) (code int) {
 	if m, ok := input.(map[string]any); !ok || m["error"] != "rate_limit" {
 		return 0
 	}
-	e.recordHere(input, func(in ma.Inputs, res *ma.Resolution) []ma.LimitEntry {
-		u, err := ma.UsageFor(in, res)
+	e.recordHere(input, func(in ma.Inputs, a *ma.DetectedAccount) []ma.LimitEntry {
+		u, err := ma.UsageFor(in, a)
 		if err != nil {
 			e.errorf("ccma: cannot read the usage: %v", err)
 			return nil

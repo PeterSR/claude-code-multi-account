@@ -20,28 +20,30 @@ type SpawnSpec struct {
 
 // launch is one supervised claude.
 type launch struct {
-	account string
-	args    []string
-	dir     string // empty: the current directory
-	from    *choice
+	account string // its name, empty when it has none
+	// configDir says which account it is when it has no name
+	configDir string
+	args      []string
+	dir       string // empty: the current directory
+	from      *choice
 }
 
 // supervise runs claude as a child and waits. When the account ran out during the run it offers to
 // continue the session on the next account, and so on. The exit code is that of the last claude.
 func (e *Env) supervise(l launch) int {
 	for hop := 0; ; hop++ {
-		env, err := ma.Env(e.Inputs(), l.account, ma.EnvOptions{})
+		a, err := e.launched(l)
 		if err != nil {
 			return e.fail(err)
 		}
-		path, argv, environ, err := e.claudeCommand(env.Set, env.Unset, l.args)
+		path, argv, environ, err := e.claudeCommand(a.LaunchEnv, l.args)
 		if err != nil {
 			e.errorf("error: %v", err)
 			return 127
 		}
-		before, _ := ma.Limits(e.Inputs(), l.account)
+		before, _ := ma.LimitsFor(e.Inputs(), a)
 		start := e.Clock.Now()
-		watch := e.watchSession(l.account)
+		watch := e.watchSession(a)
 		code, signaled, err := e.Spawn(SpawnSpec{Path: path, Argv: argv, Env: environ, Dir: l.dir}, watch.start)
 		id := watch.stop()
 		if err != nil {
@@ -51,17 +53,20 @@ func (e *Env) supervise(l launch) int {
 		if signaled || hop >= maxHops {
 			return code // stopped from outside: never start another one
 		}
-		if len(env.OverriddenBy) > 0 {
+		if len(a.OverriddenBy) > 0 {
 			return code // it did not run on the account's login, so that login's limits say nothing
 		}
-		e.recordFromUsage(l.account)
+		e.recordFromUsage(a)
+		if a.Name == "" {
+			return code // the library moves sessions only between accounts with a name
+		}
 		if id == "" {
-			id = e.sessionSince(l.account, start)
+			id = e.sessionSince(a, start)
 		}
 		if id == "" {
 			return code
 		}
-		model := e.sessionModel(l.account, id)
+		model := e.sessionModel(a, id)
 		if model == "" {
 			model = e.launchModel(l.account, l.args)
 		}
@@ -75,6 +80,14 @@ func (e *Env) supervise(l launch) int {
 		}
 		l = *next
 	}
+}
+
+// launched is the account that a launch is for, looked up again for every start.
+func (e *Env) launched(l launch) (*ma.DetectedAccount, error) {
+	if l.account != "" {
+		return e.find(l.account)
+	}
+	return ma.AccountAt(e.Inputs(), l.configDir, ma.DetectOptions{})
 }
 
 // limitedBy reports whether one of the limits holds the model back at now.
@@ -140,6 +153,10 @@ func cmdContinue(e *Env, args []string) int {
 		if strings.HasPrefix(r.ID, "agent-") || (from != "" && r.Account != from) {
 			continue // agent-: subagent transcripts of older versions
 		}
+		if r.Account == "" {
+			e.errorf("skipping %s: its account %s has no name, so it cannot be moved", r.ID, e.shown("", r.ConfigDir))
+			continue
+		}
 		from, id = r.Account, r.ID
 		break
 	}
@@ -153,8 +170,14 @@ func cmdContinue(e *Env, args []string) int {
 		if target, err = e.account(p.Pos[0]); err != nil {
 			return e.fail(err)
 		}
-	} else if target, err = e.next(c, from, e.sessionModel(from, id)); err != nil {
-		return e.fail(err)
+	} else {
+		a, err := e.find(from)
+		if err != nil {
+			return e.fail(err)
+		}
+		if target, err = e.next(c, from, e.sessionModel(a, id)); err != nil {
+			return e.fail(err)
+		}
 	}
 	if target == "" {
 		e.errorf("no other account is available")
@@ -173,8 +196,8 @@ func cmdContinue(e *Env, args []string) int {
 
 // sessionSince is the newest session of this directory written since start, for when claude did
 // not record its session id.
-func (e *Env) sessionSince(account string, start time.Time) string {
-	r, err := ma.SessionsFor(e.Inputs(), account, e.Cwd)
+func (e *Env) sessionSince(a *ma.DetectedAccount, start time.Time) string {
+	r, err := ma.SessionsForAccount(e.Inputs(), a, e.Cwd)
 	if err != nil {
 		return ""
 	}
@@ -193,18 +216,18 @@ func (e *Env) sessionSince(account string, start time.Time) string {
 // sessionWatch follows the session id claude records for its pid; it changes on /clear and /resume.
 type sessionWatch struct {
 	e       *Env
-	account string
+	account *ma.DetectedAccount
 	id      string
 	quit    chan struct{}
 	done    chan struct{}
 }
 
-func (e *Env) watchSession(account string) *sessionWatch {
-	return &sessionWatch{e: e, account: account}
+func (e *Env) watchSession(a *ma.DetectedAccount) *sessionWatch {
+	return &sessionWatch{e: e, account: a}
 }
 
 func (w *sessionWatch) read(pid int) {
-	if r, err := ma.SessionOfPid(w.e.Inputs(), w.account, pid); err == nil && r.SessionID != nil && sessionIDRe.MatchString(*r.SessionID) {
+	if r, err := ma.SessionOfPidFor(w.e.Inputs(), w.account, pid); err == nil && r.SessionID != nil && sessionIDRe.MatchString(*r.SessionID) {
 		w.id = *r.SessionID
 	}
 }

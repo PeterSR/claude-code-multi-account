@@ -2,10 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -77,49 +77,49 @@ func contextHook(e *Env) (code int) {
 // contextText is empty when there is only one account, since there is nothing to get wrong then. It
 // holds names and paths only: who is logged in is not needed, and limits would be old soon.
 func (e *Env) contextText(transcript string) (string, error) {
-	res, err := e.sessionResolution(transcript)
+	d, err := ma.Detect(e.Inputs(), ma.DetectOptions{NoLogins: true})
 	if err != nil {
+		var known *ma.Error
+		if errors.As(err, &known) && known.Code == ma.CodeClaudeNotFound {
+			return "", nil
+		}
 		return "", err
 	}
-	current := str(res.AliasOf, str(res.Account, ""))
-	accounts, err := ma.SelectAccounts(e.Inputs(), nil)
-	if err != nil {
-		return "", err
-	}
-	homes, err := ma.Homes(e.Inputs())
+	current, err := e.sessionAccount(d, transcript)
 	if err != nil {
 		return "", err
 	}
 	var others []string
-	for _, a := range accounts {
-		if a.Name == current || (a.Name == "default" && !exists(a.ConfigDir) && !exists(a.GlobalConfig)) {
-			continue
+	for _, a := range d.Accounts {
+		switch {
+		case a.Key == current.Key:
+		case a.Name == "":
+			others = append(others, a.Label)
+		default:
+			names := strings.ReplaceAll(calledBy(a.Name, a.Aliases), ", ", " or ")
+			others = append(others, names+" ("+e.tilde(a.ConfigDir)+")")
 		}
-		name := a.Name
-		if i := slices.IndexFunc(homes, func(h ma.Home) bool { return h.Name == a.Name }); i >= 0 {
-			name = strings.ReplaceAll(calledBy(&homes[i]), ", ", " or ")
-		}
-		others = append(others, name+" ("+e.tilde(a.ConfigDir)+")")
 	}
 	if len(others) == 0 {
 		return "", nil
 	}
-	dir := e.tilde(str(res.ConfigDir, ""))
+	dir := e.tilde(current.ConfigDir)
+	throughSlot := e.Vars[ma.EnvConfigDir] == "" && d.Default != nil && d.Default.Key == current.Key && current.Name != ma.DefaultName
 	var b strings.Builder
 	line := func(s string) { b.WriteString("\n- " + s) }
 	b.WriteString("This machine has several Claude Code accounts, each with its own config directory:")
 	switch {
-	case current == "":
+	case current.Name == "":
 		line("This session runs in " + dir + ", which is not one of the named accounts.")
-	case res.AliasOf != nil && res.Source != ma.SourceConfigDir:
-		line("This session runs on the account \"" + current + "\", through " + dir + ", which links to the active account.")
+	case throughSlot:
+		line("This session runs on the account \"" + current.Name + "\", through ~/.claude, which links to the active account.")
 	default:
-		line("This session runs on the account \"" + current + "\". Its settings, history and sessions are in " + dir + ".")
+		line("This session runs on the account \"" + current.Name + "\". Its settings, history and sessions are in " + dir + ".")
 	}
 	line("Other accounts: " + strings.Join(others, ", ") + ".")
 	line("`ccma status` shows logins and limits. `ccma find <session-id>` and `ccma sessions` look for sessions in every account.")
 	line("Never copy credentials between accounts, and never set CLAUDE_CONFIG_DIR to ~/.claude. Switch accounts or move sessions only when the user asks.")
-	if s := e.installedSkill(str(res.ConfigDir, "")); s != "" {
+	if s := e.installedSkill(current.ConfigDir); s != "" {
 		line("Load the skill `" + s + "` before you work with another account or its sessions.")
 	}
 	return b.String(), nil

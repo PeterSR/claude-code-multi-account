@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"slices"
+	"path/filepath"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -18,17 +18,7 @@ func (e *Env) locate(s string) (id string, locs []ma.SessionLocation, err error)
 	if err != nil {
 		return "", nil, err
 	}
-	// entries carry the real name of an account, also when default is a link to it
-	accounts, err := ma.SelectAccounts(in, []string{ref.Account})
-	if err != nil {
-		return "", nil, err
-	}
-	all, err := ma.LocateSession(in, ref.SessionID)
-	for _, l := range all {
-		if slices.ContainsFunc(accounts, func(a ma.AccountDir) bool { return a.Name == l.Account }) {
-			locs = append(locs, l)
-		}
-	}
+	locs, err = ma.LocateSession(in, ref.SessionID, ref.Account)
 	return ref.SessionID, locs, err
 }
 
@@ -55,7 +45,7 @@ func cmdFind(e *Env, args []string) int {
 		if l.Cwd != nil {
 			cwd = *l.Cwd
 		}
-		e.printf("%s:%s  %s  %s  cwd %s", l.Account, id, l.Mtime, l.Status, cwd)
+		e.printf("%s:%s  %s  %s  cwd %s", e.shown(l.Account, l.ConfigDir), id, l.Mtime, l.Status, cwd)
 		line := "  " + l.TranscriptPath
 		if len(l.OrgsSeen) > 0 {
 			line += "  orgs seen: " + strings.Join(l.OrgsSeen, ", ")
@@ -74,6 +64,9 @@ func cmdSessions(e *Env, args []string) int {
 	cwd := e.Cwd
 	if v, ok := p.Strs["cwd"]; ok {
 		cwd = v
+		if !filepath.IsAbs(cwd) {
+			cwd = filepath.Join(e.Cwd, cwd)
+		}
 	}
 	rows, err := ma.SessionsForAll(e.Inputs(), cwd)
 	if err != nil {
@@ -84,7 +77,7 @@ func cmdSessions(e *Env, args []string) int {
 		return 0
 	}
 	for _, r := range rows {
-		e.printf("%s:%s  %s", r.Account, r.ID, r.Mtime)
+		e.printf("%s:%s  %s", e.shown(r.Account, r.ConfigDir), r.ID, r.Mtime)
 	}
 	return 0
 }

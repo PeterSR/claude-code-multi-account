@@ -8,22 +8,39 @@ import (
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
-// account is the name of the one home that a reference leads to: a name, a home id or the ids of the
-// login. It is the name the library uses in its results, so the two can be compared.
-func (e *Env) account(ref string) (string, error) {
-	dirs, err := ma.SelectAccounts(e.Inputs(), []string{ref})
+// find is the one account that a reference leads to: a name, a home id or the ids of the login.
+func (e *Env) find(ref string) (*ma.DetectedAccount, error) {
+	dirs, err := ma.SelectAccounts(e.Inputs(), []string{ref}, ma.DetectOptions{})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(dirs) != 1 {
 		names := make([]string, len(dirs))
 		for i, d := range dirs {
 			names[i] = d.Name
 		}
-		return "", &ma.Error{Code: ma.CodeReferenceAmbiguous,
+		return nil, &ma.Error{Code: ma.CodeReferenceAmbiguous,
 			Message: fmt.Sprintf("%s is signed in to several accounts here, name one: %s", ref, strings.Join(names, ", "))}
 	}
-	return dirs[0].Name, nil
+	return &dirs[0], nil
+}
+
+// account is the name of the account that a reference leads to. It is the name the library uses in
+// its results, so the two can be compared.
+func (e *Env) account(ref string) (string, error) {
+	a, err := e.find(ref)
+	if err != nil {
+		return "", err
+	}
+	return a.Name, nil
+}
+
+// shown is what to call the account of a session: its name, or its directory when it has none.
+func (e *Env) shown(name, configDir string) string {
+	if name != "" {
+		return name
+	}
+	return e.tilde(configDir)
 }
 
 // known is account, or the reference itself when it leads nowhere: whoever uses it gets the error.
@@ -48,12 +65,12 @@ func (e *Env) home(name string) (*ma.Home, error) {
 	return nil, nil
 }
 
-// calledBy are the names of a home for people. default is left out when there is another one: it is
-// only the slot.
-func calledBy(h *ma.Home) string {
-	names := slices.DeleteFunc(slices.Clone(h.Aliases), func(n string) bool { return n == ma.DefaultName && len(h.Aliases) > 1 })
+// calledBy are the names of an account for people. default is left out when there is another one: it
+// is only the slot.
+func calledBy(name string, aliases []string) string {
+	names := slices.DeleteFunc(slices.Clone(aliases), func(n string) bool { return n == ma.DefaultName && len(aliases) > 1 })
 	if len(names) == 0 {
-		return h.Name
+		return name
 	}
 	return strings.Join(names, ", ")
 }
@@ -77,7 +94,7 @@ func (e *Env) mayUse(name, question string) bool {
 	if h == nil || h.Login == nil {
 		return true
 	}
-	if env, err := ma.Env(e.Inputs(), name, ma.EnvOptions{}); err == nil && len(env.OverriddenBy) > 0 {
+	if a, err := e.find(name); err == nil && len(a.OverriddenBy) > 0 {
 		return true // that login is not used
 	}
 	if h.ExpectedLogin == nil {

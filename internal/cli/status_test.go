@@ -11,9 +11,9 @@ func TestStatusGroupsNamesByLogin(t *testing.T) {
 	login := func(name, org string) {
 		f.write(".claude-"+name+"/.claude.json", `{"oauthAccount":{"emailAddress":"p@example.com","accountUuid":"uuid-personal","organizationUuid":"`+org+`"}}`)
 	}
-	login("second", "org-personal") // the same login as personal
-	login("third", "org-other")     // the same person in another organization
-	f.write(".claude-empty/x", "")  // nobody signed in
+	login("second", "org-personal")             // the same login as personal
+	login("third", "org-other")                 // the same person in another organization
+	f.write(".claude-empty/.claude.json", "{}") // nobody signed in
 	if code := f.run("status", "--json"); code != 0 {
 		t.Fatal(f.errb.String())
 	}

@@ -113,20 +113,18 @@ func resolved(p string) string {
 }
 
 // claudeCommand finds claude and builds its argv and environment.
-func (e *Env) claudeCommand(set map[string]string, unset []string, args []string) (path string, argv, env []string, err error) {
+func (e *Env) claudeCommand(change ma.EnvDelta, args []string) (path string, argv, env []string, err error) {
 	path, err = e.findClaude()
 	if err != nil {
 		return "", nil, nil, err
 	}
-	child := map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC": "1"}
-	for k, v := range set {
-		child[k] = v
-	}
-	return path, append([]string{"claude"}, args...), environ(e.Vars, child, unset), nil
+	env = ma.ApplyEnv(e.Platform, environ(e.Vars), change)
+	env = ma.ApplyEnv(e.Platform, env, ma.EnvDelta{Set: map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT_CLI_EXEC": "1"}})
+	return path, append([]string{"claude"}, args...), env, nil
 }
 
-func (e *Env) execClaude(set map[string]string, unset []string, args []string) int {
-	path, argv, env, err := e.claudeCommand(set, unset, args)
+func (e *Env) execClaude(change ma.EnvDelta, args []string) int {
+	path, argv, env, err := e.claudeCommand(change, args)
 	if err != nil {
 		e.errorf("error: %v", err)
 		return 127
@@ -134,6 +132,16 @@ func (e *Env) execClaude(set map[string]string, unset []string, args []string) i
 	err = e.Exec(path, argv, env)
 	e.errorf("error: exec %s: %v", path, err)
 	return 127
+}
+
+// execHere runs claude where neither a binding nor a slot chose an account, so nearly as without this
+// tool.
+func (e *Env) execHere(args []string) int {
+	l, err := ma.LaunchEnv(e.Inputs(), e.resolveOptions())
+	if err != nil {
+		return e.fail(err)
+	}
+	return e.execClaude(l.EnvDelta, args)
 }
 
 // cmdExec is what the shim calls. It replaces itself with claude, pinned to the directory's
@@ -145,24 +153,25 @@ func cmdExec(e *Env, args []string) int {
 		return 2
 	}
 	if e.Vars["CLAUDE_CONFIG_DIR"] != "" {
-		return e.execClaude(nil, nil, p.Rest)
+		// it decides, but with the other variable every account would use one login
+		return e.execClaude(ma.EnvDelta{Unset: []string{ma.EnvSecureStorageConfigDir}}, p.Rest)
 	}
 	c, err := e.choose(p.Rest)
 	if err != nil {
 		return e.fail(err)
 	}
 	if c.name == "" || (!c.bound && c.name == ma.DefaultName) {
-		return e.execClaude(nil, nil, p.Rest) // no slot and no binding: exactly as without this tool
+		return e.execHere(p.Rest)
 	}
-	env, err := ma.Env(e.Inputs(), c.name, ma.EnvOptions{})
+	a, err := e.find(c.name)
 	if err != nil {
 		return e.fail(err)
 	}
 	if !e.mayLaunch(c.name) {
 		return 1
 	}
-	e.announce(c, env.OverriddenBy, c.bound)
-	return e.execClaude(env.Set, env.Unset, p.Rest)
+	e.announce(c, a.OverriddenBy, c.bound)
+	return e.execClaude(a.LaunchEnv, p.Rest)
 }
 
 // announce says which account runs and why.
@@ -201,22 +210,18 @@ func cmdRun(e *Env, args []string) int {
 		return e.fail(err)
 	}
 	if c.name == "" {
-		return e.execClaude(nil, nil, p.Rest)
+		return e.execHere(p.Rest)
 	}
-	in := e.Inputs()
-	if _, err := ma.Identity(in, c.name); err != nil { // gates: the account must exist and be ok
-		return e.fail(err)
-	}
-	env, err := ma.Env(in, c.name, ma.EnvOptions{})
+	a, err := e.find(c.name)
 	if err != nil {
 		return e.fail(err)
 	}
 	if !e.mayLaunch(c.name) {
 		return 1
 	}
-	e.announce(c, env.OverriddenBy, true)
+	e.announce(c, a.OverriddenBy, true)
 	if e.Terminal && !printMode(p.Rest) {
 		return e.supervise(launch{account: c.name, args: p.Rest, from: c})
 	}
-	return e.execClaude(env.Set, env.Unset, p.Rest)
+	return e.execClaude(a.LaunchEnv, p.Rest)
 }

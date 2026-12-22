@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
 // claude obeys only CLAUDE_CONFIG_DIR, so a claim on the directory does not say what a running
@@ -35,10 +37,12 @@ func TestSessionAccountFromTheTranscript(t *testing.T) {
 		{f.home + "/.claude-work", personal, ""},
 	} {
 		f.e.Vars["CLAUDE_CONFIG_DIR"] = c.env
-		res, err := f.e.sessionResolution(c.transcript)
+		d, err := ma.Detect(f.e.Inputs(), ma.DetectOptions{})
+		must(t, err)
+		a, err := f.e.sessionAccount(d, c.transcript)
 		got := ""
 		if err == nil {
-			got = str(res.AliasOf, str(res.Account, ""))
+			got = a.Name
 		}
 		if got != c.want {
 			t.Errorf("%+v: got %q (%v)", c, got, err)

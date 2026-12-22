@@ -1,10 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,8 +17,6 @@ import (
 // socketShimMarker is the field, set to true, that such an entry carries.
 const socketShimMarker = "ccsockShim"
 
-var sessionFile = regexp.MustCompile(`^[1-9][0-9]{0,9}\.json$`)
-
 type socketShim struct {
 	pid       int
 	procStart string
@@ -32,31 +26,16 @@ type socketShim struct {
 
 // socketShims lists the marked entries of an account.
 func (e *Env) socketShims(name string) ([]socketShim, error) {
-	h, err := e.home(name)
-	if err != nil || h == nil {
-		return nil, err
-	}
-	ls, err := ma.LiveSessions(e.Inputs(), name)
+	ls, err := ma.LiveSessions(e.Inputs(), name, ma.LiveSessionsOptions{Records: true})
 	if err != nil {
 		return nil, err
 	}
 	var out []socketShim
 	for _, s := range ls.Sessions {
-		file := strconv.Itoa(s.PID) + ".json"
-		path := filepath.Join(h.ConfigDir, "sessions", file)
-		// reading a fifo would hang
-		if fi, err := os.Stat(path); !sessionFile.MatchString(file) || err != nil || !fi.Mode().IsRegular() {
+		if s.Record[socketShimMarker] != true {
 			continue
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		var rec map[string]any
-		if json.Unmarshal(b, &rec) != nil || rec[socketShimMarker] != true {
-			continue
-		}
-		start, _ := rec["procStart"].(string)
+		start, _ := s.Record["procStart"].(string)
 		out = append(out, socketShim{pid: s.PID, procStart: start, status: s.Status})
 	}
 	return out, nil

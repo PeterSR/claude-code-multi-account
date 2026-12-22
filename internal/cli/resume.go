@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -41,7 +42,15 @@ func cmdResume(e *Env, args []string) int {
 	if code != 0 {
 		return code
 	}
-	c := e.choiceFor(loc.Account)
+	at := e.shown(loc.Account, loc.ConfigDir)
+	if to != "" && loc.Account == "" {
+		e.errorf("session %s is in %s, an account without a name, so it cannot be moved; ccma resume %s resumes it there", id, at, id)
+		return 1
+	}
+	c := &choice{}
+	if loc.Account != "" {
+		c = e.choiceFor(loc.Account)
+	}
 	if to != "" && to != loc.Account {
 		if !e.mayLaunch(to) {
 			return 1
@@ -54,14 +63,14 @@ func cmdResume(e *Env, args []string) int {
 		return e.supervise(*resumed(res, to, p.Rest, c))
 	}
 	if loc.Status == ma.SessionLive || loc.Status == ma.SessionUnknown {
-		e.errorf("%s:%s is running, or may be; stop it first (ccma status lists it)", loc.Account, id)
+		e.errorf("%s:%s is running, or may be; stop it first (ccma status lists it)", at, id)
 		return 1
 	}
-	if !e.mayLaunch(loc.Account) {
+	if loc.Account != "" && !e.mayLaunch(loc.Account) {
 		return 1
 	}
-	e.errorf("running claude as %s (the session is there)", loc.Account)
-	l := launch{account: loc.Account, args: append([]string{"--resume", id}, p.Rest...), dir: str(loc.Cwd, ""), from: c}
+	e.errorf("running claude as %s (the session is there)", at)
+	l := launch{account: loc.Account, configDir: loc.ConfigDir, args: append([]string{"--resume", id}, p.Rest...), dir: str(loc.Cwd, ""), from: c}
 	return e.supervise(l)
 }
 
@@ -95,23 +104,40 @@ func cmdPickup(e *Env, args []string) int {
 		return 1
 	}
 	if c.name != loc.Account {
-		plan, err := ma.PlanMove(e.Inputs(), loc.Account+":"+id, c.name) // changes nothing
+		crosses, err := e.crossesOrg(loc, id, c.name)
 		if err != nil {
 			return e.fail(err)
 		}
-		if !e.orgConsent(plan.CrossesOrg, c.name, "Its admins may be able to read what claude reads of the history.",
+		if !e.orgConsent(crosses, c.name, "Its admins may be able to read what claude reads of the history.",
 			"Read it as "+c.name+" anyway?", p.Bools["allow-org-change"]) {
 			e.errorf("not started; pass --allow-org-change to start without asking")
 			return 1
 		}
 	}
-	env, err := ma.Env(e.Inputs(), c.name, ma.EnvOptions{})
+	a, err := e.find(c.name)
 	if err != nil {
 		return e.fail(err)
 	}
-	e.announce(c, env.OverriddenBy, true)
+	e.announce(c, a.OverriddenBy, true)
 	// the prompt comes first: a flag that takes several values would swallow it
 	return e.supervise(launch{account: c.name, args: append([]string{pickupPrompt(loc)}, p.Rest...), from: c})
+}
+
+// crossesOrg says whether another account that reads a session is in another organization than it has
+// been sent to. The library says it only for a session that can move, which reading does not need.
+func (e *Env) crossesOrg(loc *ma.SessionLocation, id, to string) (ma.Tri, error) {
+	if loc.Account == "" {
+		return ma.TriUnknown, nil // no move is planned for an account without a name
+	}
+	plan, err := ma.PlanMove(e.Inputs(), loc.Account+":"+id, to) // changes nothing
+	var known *ma.Error
+	if errors.As(err, &known) && (known.Code == ma.CodeDestinationBlocked || known.Code == ma.CodeSourceBlocked) {
+		return ma.TriUnknown, nil
+	}
+	if err != nil {
+		return ma.TriUnknown, err
+	}
+	return plan.CrossesOrg, nil
 }
 
 func pickupPrompt(loc *ma.SessionLocation) string {

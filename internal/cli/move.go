@@ -44,8 +44,11 @@ func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
 		return ma.SessionRef{}, e.fail(err)
 	}
 	var from []string
+	unnamed := ""
 	for _, l := range locs {
-		if l.Account != target && !slices.Contains(from, l.Account) {
+		if l.Account == "" {
+			unnamed = e.shown("", l.ConfigDir)
+		} else if l.Account != target && !slices.Contains(from, l.Account) {
 			from = append(from, l.Account)
 		}
 	}
@@ -54,6 +57,8 @@ func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
 		return ma.SessionRef{Account: from[0], SessionID: s}, 0
 	case len(from) > 1:
 		e.errorf("session %s is in %s; say which one to move, for example %s:%s", s, strings.Join(from, " and "), from[0], s)
+	case unnamed != "":
+		e.errorf("session %s is in %s, an account without a name, so it cannot be moved", s, unnamed)
 	case len(locs) > 0:
 		e.errorf("session %s is already in %s, and in no other account", s, target)
 	default:

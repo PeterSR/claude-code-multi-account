@@ -23,13 +23,13 @@ func (e *Env) modelKey(model string) string {
 		return ""
 	}
 	in := e.Inputs()
-	accounts, err := ma.SelectAccounts(in, nil)
+	accounts, err := ma.SelectAccounts(in, nil, ma.DetectOptions{NoLogins: true})
 	if err != nil {
 		return ""
 	}
 	key := ""
 	for _, a := range accounts {
-		r, err := ma.Limits(in, a.Name)
+		r, err := ma.LimitsFor(in, a)
 		if err != nil {
 			continue
 		}
@@ -78,11 +78,11 @@ func (e *Env) launchModel(account string, args []string) string {
 	if model != "" || account == "" {
 		return model
 	}
-	dir, err := ma.CanonicalPath(e.Inputs(), account)
+	a, err := e.find(account)
 	if err != nil {
 		return ""
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	b, err := os.ReadFile(filepath.Join(a.ConfigDir, "settings.json"))
 	if err != nil {
 		return ""
 	}
@@ -100,17 +100,12 @@ const transcriptTail = 4 << 20
 
 // sessionModel is the model that last answered in a session, or "" when that is not found. It can
 // differ from the one claude started with, because /model changes it.
-func (e *Env) sessionModel(account, id string) string {
-	locs, err := ma.LocateSession(e.Inputs(), id)
-	if err != nil {
+func (e *Env) sessionModel(a *ma.DetectedAccount, id string) string {
+	locs, err := ma.LocateSessionWith(e.Inputs(), id, ma.LocateOptions{Accounts: []ma.AccountPlace{a}, NoScan: true})
+	if err != nil || len(locs) == 0 {
 		return ""
 	}
-	for _, l := range locs {
-		if l.Account == account {
-			return lastModel(l.TranscriptPath)
-		}
-	}
-	return ""
+	return lastModel(locs[0].TranscriptPath)
 }
 
 func lastModel(path string) string {

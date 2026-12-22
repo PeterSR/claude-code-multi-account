@@ -133,9 +133,9 @@ func (e *Env) stopAndReport(account string, bl []CProc) int {
 		r := rec{pid: b.PID}
 		if s, err := ma.SessionOfPid(in, account, b.PID); err == nil && s.SessionID != nil {
 			r.session = *s.SessionID
-			if locs, err := ma.LocateSession(in, r.session); err == nil {
+			if locs, err := ma.LocateSession(in, r.session, account); err == nil {
 				for _, l := range locs {
-					if l.Account == account && l.Cwd != nil {
+					if l.Cwd != nil {
 						r.cwd = *l.Cwd
 						break
 					}

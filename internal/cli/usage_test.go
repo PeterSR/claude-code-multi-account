@@ -16,7 +16,9 @@ func TestRecordsLimitFromPublishedUsage(t *testing.T) {
 		Windows: map[string]ma.UsageWindow{"five_hour": {Utilization: &used, ResetsAt: &reset}},
 	})
 	must(t, err)
-	f.e.recordFromUsage("personal")
+	a, err := f.e.find("personal")
+	must(t, err)
+	f.e.recordFromUsage(a)
 	if got := f.e.limitedUntil("personal", ""); got != epoch.Add(2*time.Hour) {
 		t.Fatalf("limited until %v: %s", got, f.errb.String())
 	}

@@ -107,20 +107,10 @@ func (e *Env) fail(err error) int {
 	return 1
 }
 
-// environ returns the process environment as KEY=VALUE, sorted, after applying set and unset.
-func environ(vars map[string]string, set map[string]string, unset []string) []string {
-	m := map[string]string{}
+// environ returns an environment as KEY=VALUE, sorted.
+func environ(vars map[string]string) []string {
+	out := make([]string, 0, len(vars))
 	for k, v := range vars {
-		m[k] = v
-	}
-	for _, k := range unset {
-		delete(m, k)
-	}
-	for k, v := range set {
-		m[k] = v
-	}
-	out := make([]string, 0, len(m))
-	for k, v := range m {
 		out = append(out, k+"="+v)
 	}
 	sort.Strings(out)

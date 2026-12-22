@@ -196,7 +196,7 @@ func (e *Env) printAccounts(doc *statusDoc) {
 			if doc.Slot.Name != nil && slices.Contains(h.Aliases, *doc.Slot.Name) {
 				mark = "*"
 			}
-			line := " " + mark + " " + calledBy(h)
+			line := " " + mark + " " + calledBy(h.Name, h.Aliases)
 			if len(h.Aliases) == 0 {
 				line += "  has no name, give it one with `ccma alias add " + h.Name + " <name>`"
 			}
@@ -242,7 +242,7 @@ func (a *statusAccount) text() string {
 // one without a login is left out.
 func (e *Env) logins() ([]statusLogin, error) {
 	in := e.Inputs()
-	accounts, err := ma.SelectAccounts(in, nil)
+	accounts, err := ma.SelectAccounts(in, nil, ma.DetectOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func (e *Env) logins() ([]statusLogin, error) {
 			i = len(out)
 			at[*a.Login] = i
 			l := statusLogin{AccountUUID: a.Login.AccountUUID, OrganizationUUID: a.Login.OrganizationUUID}
-			if id, err := ma.Identity(in, a.Name); err == nil && id != nil {
+			if id, err := ma.IdentityFor(in, a); err == nil && id != nil {
 				l.Email, l.Org = id.EmailAddress, id.OrganizationName
 			}
 			out = append(out, l)
