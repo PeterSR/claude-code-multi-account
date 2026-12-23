@@ -129,7 +129,8 @@ also when the directory of the session is not there any more. `pickup` leaves th
 for one that is still running, and it uses the directory's account unless you name one.
 
 They ask before another organization gets to see the conversation, also in the account where it is when
-somebody has signed in to another organization there since. When that cannot be told, for example because an API key
+somebody has signed in to another organization there since. After a move that you agreed to, `resume` does not ask again
+while the same login is there. When it cannot be told who reads it, for example because an API key
 replaces a login, the question says why. If `claude` itself refuses a session that another login had,
 `ccma resume <id> -- --allow-account-switch` tells it that you mean it.
 

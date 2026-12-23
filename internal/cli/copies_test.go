@@ -21,10 +21,17 @@ func TestResumeWhereItWasMovedTo(t *testing.T) {
 
 	f, id, runs = spawnFixture(t, "org-b", "n\n", noRun)
 	f.ok("move", id, "personal", "--allow-org-change")
+	f.ok("resume", "personal:"+id) // who agreed to the move is not asked again
+	if got := strings.Join((*runs)[0].Argv[1:], " "); got != "--resume "+id+" --allow-account-switch" {
+		t.Error(got)
+	}
+	must(t, os.Remove(filepath.Join(f.home, ".claude-personal/sessions/777.json")))
+	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"emailAddress":"c@example.com","accountUuid":"uuid-c","organizationUuid":"org-c"}}`)
 	f.refused([]string{"resume", "personal:" + id}, "not started")
-	contains(t, f.out.String(), "personal belongs to another organization (org-b)", "sent to (org-a)")
+	contains(t, f.out.String(), "personal belongs to another organization (org-c)", "sent to (org-a)")
+	f.ok("confirm", "personal")
 	f.ok("resume", "personal:"+id, "--allow-org-change")
-	if len(*runs) != 1 {
+	if len(*runs) != 2 {
 		t.Errorf("%d runs", len(*runs))
 	}
 }
