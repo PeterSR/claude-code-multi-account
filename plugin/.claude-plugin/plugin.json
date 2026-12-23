@@ -1,6 +1,6 @@
 {
   "name": "multi-account-for-claude-code",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tells Claude which account a session runs on and which others there are, and records rate limits. Needs ccma on PATH.",
   "author": { "name": "Peter Severin Rasmussen" },
   "homepage": "https://github.com/PeterSR/claude-code-multi-account",

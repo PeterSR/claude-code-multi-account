@@ -46,10 +46,10 @@ in, look:
 1. `ccma find <id>` gives its account, status, directory and transcript path. If several accounts hold a
    copy, take the newest, which is first.
    A warning names what it could not look into: tell the user, since a newer copy can be there.
-2. If its status is `live`, it is open somewhere else. Say so and ask before you go on.
+2. If any copy is `live`, or `unknown`, the session is or may be open somewhere else. Say so and ask before you go on.
 3. If it is in another account, reading it sends its content to the organization of this session's account.
    Compare the organizations in `ccma status`. Unless they are the same, tell the user and ask before you
-   open the transcript.
+   open the transcript. Ask too when it is in this account and somebody has signed in to another organization there since.
 4. Read the transcript: the last compaction summary if there is one, the user's messages, and the end. It is
    JSON lines and can be large, so extract these instead of reading the whole file.
 5. Say in a few lines where it stopped, check the files it worked on, and carry on. If its directory is not
