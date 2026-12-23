@@ -1,4 +1,4 @@
-github.com/PeterSR/claude-code-multi-account-spec/go v0.5.1 h1:mNooqp0XROSt4wzLypEvknIpjwUQKIEYOpkLQLDptLY=
-github.com/PeterSR/claude-code-multi-account-spec/go v0.5.1/go.mod h1:X0Nn5x398F2Ze9xGdEu2uoPP0FZeSTGCDNYOPTtAI4w=
+github.com/PeterSR/claude-code-multi-account-spec/go v0.6.0 h1:Vo02fXpelmzBb8syyLstinIJUthrimGou9+O9RlyBJ8=
+github.com/PeterSR/claude-code-multi-account-spec/go v0.6.0/go.mod h1:X0Nn5x398F2Ze9xGdEu2uoPP0FZeSTGCDNYOPTtAI4w=
 golang.org/x/sys v0.41.0 h1:Ivj+2Cp/ylzLiEU89QhWblYnOE9zerudt9Ftecq2C6k=
 golang.org/x/sys v0.41.0/go.mod h1:OgkHotnGiDImocRcuBABYBEXf8A9a87e/uXjp9XT3ks=
