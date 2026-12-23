@@ -72,6 +72,57 @@ func (e *Env) choose(args []string) (*choice, error) {
 	return c, nil
 }
 
+// chooseHere is choose for a launch in the current directory. When nothing claims the directory as far
+// as can be seen, but an account that cannot be read may, that is an error: the claim is written in the
+// account, and another one must not be started without a word.
+func (e *Env) chooseHere(args []string) (*choice, error) {
+	c, err := e.choose(args)
+	if err != nil || c.bound {
+		return c, err
+	}
+	const instead = ", so whether it claims this directory is not known; `ccma run <account>` starts the one you name"
+	l, err := ma.LaunchEnv(e.Inputs(), e.resolveOptions())
+	var le *ma.Error
+	if errors.As(err, &le) && le.Code == ma.CodeIOError {
+		return nil, &ma.Error{Code: le.Code, Path: le.Path,
+			Message: le.Message + ", so whether an account claims this directory is not known; `ccma run <account>` starts the one you name"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range l.Warnings {
+		if w.Code == ma.WarnMarkerUnknown || w.Code == ma.WarnCwdUnavailable {
+			e.errorf("warning: %s %s", w.Message, e.tilde(w.Path))
+		}
+	}
+	d, err := ma.Detect(e.Inputs(), ma.DetectOptions{NoLogins: true})
+	if err != nil {
+		return c, nil // Claude Code has not been used here
+	}
+	seen := map[string]bool{}
+	for _, u := range d.Unavailable {
+		if u.Name == c.name {
+			seen[u.Key] = true // the one that would run
+		}
+	}
+	for _, u := range d.Unavailable {
+		if seen[u.Key] || u.Name == "" || u.Name == u.Home {
+			continue // only an account with a name can claim
+		}
+		seen[u.Key] = true
+		at := u.Name + " (" + e.tilde(u.ConfigDir) + ")"
+		switch u.State {
+		case ma.StateDangling:
+			e.errorf("warning: %s leads nowhere%s", at, instead)
+		case ma.StateConflict:
+			e.errorf("warning: %s means two directories%s", at, instead)
+		default:
+			return nil, &ma.Error{Code: ma.CodeAccountUnavailable, Message: at + " cannot be read" + instead}
+		}
+	}
+	return c, nil
+}
+
 // allKnown turns the references of a list into names. One that leads nowhere stays as it is.
 func (e *Env) allKnown(refs []string) []string {
 	out := make([]string, len(refs))
@@ -213,7 +264,7 @@ func cmdWhich(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	c, err := e.choose(nil)
+	c, err := e.chooseHere(nil)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -238,8 +289,15 @@ func cmdWhich(e *Env, args []string) int {
 	if c.warning != "" {
 		e.printf("warning: %s", c.warning)
 	}
-	if len(res.OverriddenBy) > 0 {
-		e.printf("warning: the login is replaced by %s", strings.Join(res.OverriddenBy, ", "))
+	overridden := slices.DeleteFunc(res.OverriddenBy, func(k string) bool { return k == ma.EnvSecureStorageConfigDir })
+	if a, err := e.find(c.name); c.name != "" && err == nil {
+		overridden = a.OverriddenBy
+	}
+	if len(overridden) > 0 {
+		e.printf("warning: the login is replaced by %s", strings.Join(overridden, ", "))
+	}
+	if _, set := e.Vars[ma.EnvSecureStorageConfigDir]; set {
+		e.printf("%s is not passed on: with it every account would use one login", ma.EnvSecureStorageConfigDir)
 	}
 	for _, m := range res.IgnoredMarkers {
 		e.printf("ignored: %s is inside a git working tree; use ccma claim instead", m)

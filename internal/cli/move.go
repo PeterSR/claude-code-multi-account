@@ -22,11 +22,15 @@ func cmdMove(e *Env, args []string) int {
 	if code != 0 {
 		return code
 	}
+	yes, ok := e.mayCarry(ref, target, strings.Contains(p.Pos[0], ":"), p.Bools["yes"])
+	if !ok {
+		return 1
+	}
 	m := e.Mover
 	if m == nil {
 		m = libMover{}
 	}
-	return m.Move(e, ref, target, p.Bools["yes"], p.Bools["allow-org-change"])
+	return m.Move(e, ref, target, yes, p.Bools["allow-org-change"])
 }
 
 // moveSource reads what to move. A bare id stands for the one other account that holds the session:
@@ -65,6 +69,42 @@ func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
 		e.errorf("session %s not found in any account", s)
 	}
 	return ma.SessionRef{}, 1
+}
+
+// mayCarry looks for a newer copy of a session in an account without a name, which cannot be moved. The
+// older one goes only when the user named its account or says so now, and then needs no second question.
+func (e *Env) mayCarry(ref ma.SessionRef, target string, named, yes bool) (answered, ok bool) {
+	s := ref.Account + ":" + ref.SessionID
+	locs, err := ma.LocateSession(e.Inputs(), ref.SessionID)
+	if err != nil {
+		if !named {
+			e.fail(err)
+			return yes, false
+		}
+		e.errorf("warning: cannot look for a newer copy of %s: %v", s, err)
+		return yes, true
+	}
+	newer, from := "", e.known(ref.Account)
+	for _, l := range locs { // newest first
+		if l.Account == from {
+			break
+		}
+		if l.Account == "" && newer == "" {
+			newer = l.ConfigDir
+		}
+	}
+	if newer == "" {
+		return yes, true
+	}
+	e.errorf("a newer copy of %s is in %s, an account without a name, so that one cannot be moved", s, e.tilde(newer))
+	if named {
+		return yes, true
+	}
+	if !yes && e.confirm("Go on with the older copy in "+ref.Account+"?", false) {
+		return true, true
+	}
+	e.errorf("nothing was moved; `ccma resume %s` goes on with the newer copy, `ccma move %s %s` moves the older one", ref.SessionID, s, target)
+	return yes, false
 }
 
 // libMover performs the move with the spec library.

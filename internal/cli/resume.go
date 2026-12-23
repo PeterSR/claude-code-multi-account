@@ -55,8 +55,13 @@ func cmdResume(e *Env, args []string) int {
 		if !e.mayLaunch(to) {
 			return 1
 		}
+		// named: a bare id took the newest copy
+		yes, ok := e.mayCarry(ma.SessionRef{Account: loc.Account, SessionID: id}, to, true, p.Bools["yes"])
+		if !ok {
+			return 1
+		}
 		res, code := e.moveSession(loc.Account+":"+id, to, "Continue "+loc.Account+":"+id+" as "+to+"?",
-			p.Bools["yes"], p.Bools["allow-org-change"])
+			yes, p.Bools["allow-org-change"])
 		if code != 0 {
 			return code
 		}
@@ -93,7 +98,7 @@ func cmdPickup(e *Env, args []string) int {
 	var c *choice
 	if to != "" {
 		c = e.choiceFor(to)
-	} else if c, err = e.choose(p.Rest); err != nil {
+	} else if c, err = e.chooseHere(p.Rest); err != nil {
 		return e.fail(err)
 	}
 	if c.name == "" {

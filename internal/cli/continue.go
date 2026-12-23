@@ -186,8 +186,12 @@ func cmdContinue(e *Env, args []string) int {
 	if !e.mayLaunch(target) {
 		return 1
 	}
+	yes, ok := e.mayCarry(ma.SessionRef{Account: from, SessionID: id}, target, p.Strs["from"] != "", p.Bools["yes"])
+	if !ok {
+		return 1
+	}
 	res, code := e.moveSession(from+":"+id, target, "Continue the newest session here ("+from+":"+id+") as "+target+"?",
-		p.Bools["yes"], p.Bools["allow-org-change"])
+		yes, p.Bools["allow-org-change"])
 	if code != 0 {
 		return code
 	}

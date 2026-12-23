@@ -87,6 +87,14 @@ active one. `ccma which` tells you the answer and the reason. For an order of pr
 inside git working trees unless `CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS=1`, so a cloned repository cannot pick your
 account.
 
+While an account cannot be read, for example for lack of permission, it is not known whether it claims
+the directory. When nothing else decides, `exec`, `run` and `which` then stop and say which account it is;
+`ccma run <account>` starts the one you name. A `~/.claude-<name>` that leads nowhere gives only a warning.
+
+`ccma exec` and `ccma run` do not pass on `CLAUDE_SECURESTORAGE_CONFIG_DIR`, also when there is only one account
+or `CLAUDE_CONFIG_DIR` is set: with it every account would use the login of one directory. If you keep your
+login elsewhere with that variable, start the real `claude` without the shim.
+
 ## When an account runs out
 
 `ccma run` waits for `claude` in a terminal. If the account reached its limit during the run, it
@@ -112,7 +120,8 @@ conversation.
 
 A session can also be in a directory without an account name, such as `~/.claude-ClientA` or the one that
 `CLAUDE_CONFIG_DIR` leads to. `find` and `sessions` then show the directory. `resume` and `pickup` work, but the
-conversation cannot be moved to another account.
+conversation cannot be moved to another account. When such a directory has a newer copy than the account that
+`move` or `continue` would take it from, they ask first, and with `--yes` they stop.
 
 ## Safety model
 

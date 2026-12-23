@@ -156,7 +156,7 @@ func cmdExec(e *Env, args []string) int {
 		// it decides, but with the other variable every account would use one login
 		return e.execClaude(ma.EnvDelta{Unset: []string{ma.EnvSecureStorageConfigDir}}, p.Rest)
 	}
-	c, err := e.choose(p.Rest)
+	c, err := e.chooseHere(p.Rest)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -197,7 +197,7 @@ func cmdRun(e *Env, args []string) int {
 	}
 	var c *choice
 	if len(p.Pos) == 0 {
-		c, err = e.choose(p.Rest)
+		c, err = e.chooseHere(p.Rest)
 	} else if pool, ok := strings.CutPrefix(p.Pos[0], "@"); ok {
 		c, err = e.choosePool(&choice{pool: pool, bound: true, why: "pool " + pool}, p.Rest)
 	} else {

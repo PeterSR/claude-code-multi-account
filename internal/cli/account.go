@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,6 +15,9 @@ import (
 func (e *Env) find(ref string) (*ma.DetectedAccount, error) {
 	dirs, err := ma.SelectAccounts(e.Inputs(), []string{ref}, ma.DetectOptions{})
 	if err != nil {
+		if a := e.unlistedAccount(ref, err); a != nil {
+			return a, nil
+		}
 		return nil, err
 	}
 	if len(dirs) != 1 {
@@ -23,6 +29,26 @@ func (e *Env) find(ref string) (*ma.DetectedAccount, error) {
 			Message: fmt.Sprintf("%s is signed in to several accounts here, name one: %s", ref, strings.Join(names, ", "))}
 	}
 	return &dirs[0], nil
+}
+
+// unlistedAccount is the account ~/.claude-<name> when the library cannot find it by name only because the
+// home directory cannot be listed. It is nil for any other error, and when Claude Code has not run there.
+func (e *Env) unlistedAccount(name string, err error) *ma.DetectedAccount {
+	var le *ma.Error
+	if !errors.As(err, &le) || le.Code != ma.CodeIOError || !ma.ValidName(name) {
+		return nil
+	}
+	a, err := ma.AccountAt(e.Inputs(), filepath.Join(e.Home, ".claude-"+name), ma.DetectOptions{})
+	if err != nil || a.State != ma.StateOK {
+		return nil
+	}
+	if _, err := os.Stat(a.GlobalConfig); err != nil {
+		return nil
+	}
+	if a.Name == "" {
+		a.Name = name
+	}
+	return a
 }
 
 // account is the name of the account that a reference leads to. It is the name the library uses in
@@ -82,6 +108,10 @@ func shortLogin(l *ma.Login) string {
 // mayLaunch asks before claude starts for somebody else than the account is meant for. The first
 // launch with a login records that login as the one it is meant for.
 func (e *Env) mayLaunch(name string) bool {
+	if _, err := e.home(name); err != nil {
+		e.errorf("warning: cannot check who %s is meant for: %s", name, e.unlisted(err))
+		return true
+	}
 	return e.mayUse(name, "Start it anyway, for example to sign in again?")
 }
 

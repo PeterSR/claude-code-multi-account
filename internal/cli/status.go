@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -58,6 +60,8 @@ type statusDoc struct {
 	Processes []statusProc `json:"processes"`
 	// SocketShims are the entries of the active account that do not block `use`. liveSessions counts them too.
 	SocketShims []statusShim `json:"socketShims"`
+	// Problems say what could not be read, so that accounts may be missing here.
+	Problems []string `json:"problems"`
 }
 
 func str(p *string, def string) string {
@@ -82,7 +86,7 @@ func cmdStatus(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}, SocketShims: []statusShim{}}
+	doc := statusDoc{Slot: *slot, Accounts: []statusAccount{}, Logins: []statusLogin{}, Processes: []statusProc{}, SocketShims: []statusShim{}, Problems: []string{}}
 	now := e.Clock.Now()
 	for _, a := range list.Accounts {
 		sa := statusAccount{Name: a.Name, Home: a.Home, State: a.State, AliasOf: a.AliasOf, Available: true, UsageLimits: []ma.UsageLimit{}, Limits: []ma.LimitInfo{}}
@@ -114,11 +118,14 @@ func cmdStatus(e *Env, args []string) int {
 		}
 		doc.Accounts = append(doc.Accounts, sa)
 	}
-	if doc.Logins, err = e.logins(); err != nil {
-		return e.fail(err)
+	found := &ma.Detected{}
+	if d, err := ma.Detect(in, ma.DetectOptions{}); err == nil {
+		found = d
 	}
+	doc.Logins = e.logins(found.Accounts)
 	if doc.Homes, err = ma.Homes(in); err != nil {
-		return e.fail(err)
+		doc.Homes = homesOf(found)
+		doc.Problems = append(doc.Problems, e.unlisted(err)+", so accounts may be missing here")
 	}
 	procs, perr := e.ScanClaude()
 	for _, c := range procs {
@@ -131,6 +138,9 @@ func cmdStatus(e *Env, args []string) int {
 	}
 	for _, pid := range shims {
 		doc.SocketShims = append(doc.SocketShims, statusShim{PID: pid})
+	}
+	for _, x := range doc.Problems {
+		e.errorf("problem: %s", x)
 	}
 	if p.Bools["json"] {
 		b, _ := json.MarshalIndent(doc, "", "  ")
@@ -238,17 +248,44 @@ func (a *statusAccount) text() string {
 	return line
 }
 
-// logins groups the accounts by who is signed in. An account behind several links counts once, and
-// one without a login is left out.
-func (e *Env) logins() ([]statusLogin, error) {
-	in := e.Inputs()
-	accounts, err := ma.SelectAccounts(in, nil, ma.DetectOptions{})
-	if err != nil {
-		return nil, err
+// unlisted says which directory cannot be listed, for an error of ma.Homes.
+func (e *Env) unlisted(err error) string {
+	var le *ma.Error
+	if errors.As(err, &le) && le.Path != "" {
+		return e.tilde(le.Path) + " cannot be listed"
 	}
+	return err.Error()
+}
+
+// homesOf are the homes that are known when not all can be listed. Who they are meant for is not.
+func homesOf(d *ma.Detected) []ma.Home {
+	out := []ma.Home{}
+	id := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	for _, a := range d.Accounts {
+		if a.Kind != ma.KindCustom {
+			out = append(out, ma.Home{ID: id(a.Home), Kind: a.Kind, Name: cmp.Or(a.Name, a.Home), ConfigDir: a.ConfigDir, Aliases: a.Aliases, Login: a.Login, State: ma.StateOK})
+		}
+	}
+	for _, a := range d.Unavailable {
+		if a.Kind != ma.KindCustom {
+			out = append(out, ma.Home{ID: id(a.Home), Kind: a.Kind, Name: a.Name, ConfigDir: a.ConfigDir, Aliases: []string{a.Name}, State: a.State})
+		}
+	}
+	return out
+}
+
+// logins groups the accounts with a name by who is signed in. An account behind several links counts
+// once, and one without a login is left out.
+func (e *Env) logins(accounts []ma.DetectedAccount) []statusLogin {
+	in := e.Inputs()
 	out, at := []statusLogin{}, map[ma.Login]int{}
 	for _, a := range accounts {
-		if a.Login == nil {
+		if a.Login == nil || a.Name == "" {
 			continue
 		}
 		i, ok := at[*a.Login]
@@ -263,7 +300,7 @@ func (e *Env) logins() ([]statusLogin, error) {
 		}
 		out[i].Names = append(out[i].Names, a.Name)
 	}
-	return out, nil
+	return out
 }
 
 // short is the first part of a uuid, enough to tell a few apart. --json has the whole.

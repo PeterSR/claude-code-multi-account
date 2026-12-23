@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -169,4 +170,195 @@ func TestPickupWhereAMoveIsBlocked(t *testing.T) {
 	if len(*runs) != 1 {
 		t.Errorf("%d runs", len(*runs))
 	}
+}
+
+// lock makes a directory unreadable until the test ends.
+func lock(t *testing.T, dir string, mode os.FileMode) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory that cannot be read")
+	}
+	must(t, os.Chmod(dir, mode))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+func (f *fixture) starts(args ...string) {
+	f.t.Helper()
+	f.execd = nil
+	if f.run(args...); len(f.execd) != 1 {
+		f.t.Fatalf("%v started nothing: %s", args, f.errb)
+	}
+}
+
+// Whether an account that cannot be read claims the directory is not known, so no other one is started.
+func TestAccountThatMayClaimTheDirectory(t *testing.T) {
+	for _, slot := range []bool{false, true} {
+		var f *fixture
+		if slot {
+			f = bindFixture(t) // work is active
+		} else {
+			f = ordinary(t)
+			f.account("personal", "p@example.com")
+		}
+		f.ok("claim", "personal")
+		dir := filepath.Join(f.home, ".claude-personal")
+		lock(t, dir, 0)
+		for _, cmd := range []string{"exec", "run", "which"} {
+			f.refused([]string{cmd}, "~/.claude-personal", "cannot be read", "ccma run <account>")
+		}
+		if len(f.execd) != 0 {
+			t.Fatalf("slot %v: started %v", slot, f.execd)
+		}
+		f.refused([]string{"run", "personal"}, "personal")
+
+		// naming an account, or an account that claims a nearer directory, leaves nothing open
+		other := map[bool]string{false: "default", true: "work"}[slot]
+		f.starts("run", other)
+		f.ok("claim", other)
+		f.starts("exec")
+		f.ok("which")
+	}
+}
+
+// A link that leads nowhere is an account that was removed, or on a drive that is not mounted: a warning.
+func TestAccountThatIsGone(t *testing.T) {
+	f := ordinary(t)
+	must(t, os.Symlink(filepath.Join(f.home, "away"), filepath.Join(f.home, ".claude-old")))
+	for _, cmd := range []string{"exec", "run", "which"} {
+		if cmd == "which" {
+			f.ok(cmd)
+		} else {
+			f.starts(cmd)
+		}
+		contains(t, f.errb.String(), "warning: ", "~/.claude-old", "leads nowhere")
+	}
+}
+
+func TestNewerCopyInAnAccountWithoutAName(t *testing.T) {
+	copyToo := func(f *fixture, dir string) {
+		f.write(dir+"/projects/"+slugOf(f.e.Cwd)+"/"+lostID+".jsonl", `{"type":"user","cwd":"`+f.e.Cwd+`"}`+"\n")
+	}
+	moved := func(f *fixture) bool {
+		_, err := os.Stat(filepath.Join(f.home, ".claude-personal", "projects", slugOf(f.e.Cwd), lostID+".jsonl"))
+		return err == nil
+	}
+	for _, args := range [][]string{{"move", lostID, "personal"}, {"continue", "personal"}} {
+		t.Run(args[0], func(t *testing.T) {
+			f, _ := unnamedFixture(t)
+			copyToo(f, ".claude-work")
+			older := time.Now().Add(30 * time.Minute) // newer than the other session here
+			must(t, os.Chtimes(filepath.Join(f.home, ".claude-work", "projects", slugOf(f.e.Cwd), lostID+".jsonl"), older, older))
+
+			f.refused(append(args, "--yes", "--allow-org-change"), "newer", "~/.claude-clientA", "work:"+lostID)
+			f.e.Stdin = strings.NewReader("n\n")
+			f.refused(append(args, "--allow-org-change"), "newer")
+			if moved(f) {
+				t.Fatal("moved the older copy")
+			}
+			f.e.Stdin = strings.NewReader("y\n")
+			f.ok(append(args, "--allow-org-change")...)
+			if !moved(f) {
+				t.Error("not moved after yes")
+			}
+		})
+	}
+
+	// naming the account is the answer, and the newer copy is still mentioned
+	f, _ := unnamedFixture(t)
+	copyToo(f, ".claude-work")
+	f.ok("move", "work:"+lostID, "personal", "--yes", "--allow-org-change")
+	contains(t, f.errb.String(), "newer", "~/.claude-clientA")
+
+	// the account can be given by its login too
+	f, _ = unnamedFixture(t)
+	copyToo(f, ".claude-work")
+	latest := time.Now().Add(2 * time.Hour)
+	transcript := filepath.Join(f.home, ".claude-work", "projects", slugOf(f.e.Cwd), lostID+".jsonl")
+	must(t, os.Chtimes(transcript, latest, latest))
+	f.signIn("work", acctA, orgA)
+	f.ok("move", acctA+":"+lostID, "personal", "--yes", "--allow-org-change")
+	if s := f.errb.String(); strings.Contains(s, "newer") {
+		t.Error(s)
+	}
+
+	// an older copy there changes nothing
+	f, _ = unnamedFixture(t)
+	copyToo(f, ".claude-work")
+	transcript = filepath.Join(f.home, ".claude-work", "projects", slugOf(f.e.Cwd), lostID+".jsonl")
+	must(t, os.Chtimes(transcript, latest, latest))
+	f.ok("move", lostID, "personal", "--yes", "--allow-org-change")
+	if s := f.errb.String(); strings.Contains(s, "newer") {
+		t.Error(s)
+	}
+}
+
+// which says what exec does: it drops the variable, and an API key stays.
+func TestWhichAgreesWithExec(t *testing.T) {
+	for _, dir := range []string{"", "custom"} {
+		f := ordinary(t)
+		if dir != "" {
+			f.write(dir+"/.claude.json", "{}")
+			f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, dir)
+		}
+		f.e.Vars["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = f.home + "/elsewhere"
+		f.ok("which")
+		if s := f.out.String(); strings.Contains(s, "replaced") {
+			t.Errorf("%q: %s", dir, s)
+		}
+		contains(t, f.out.String(), "CLAUDE_SECURESTORAGE_CONFIG_DIR is not passed on")
+		f.e.Vars["ANTHROPIC_API_KEY"] = "x"
+		f.ok("which")
+		contains(t, f.out.String(), "the login is replaced by ANTHROPIC_API_KEY")
+		if strings.Contains(f.out.String(), "by ANTHROPIC_API_KEY, ") {
+			t.Error(f.out)
+		}
+	}
+}
+
+// What cannot be listed is a problem to report, and no reason to hide the rest.
+func TestDirectoryThatCannotBeListed(t *testing.T) {
+	status := func(f *fixture) statusDoc {
+		t.Helper()
+		f.ok("status", "--json")
+		var doc statusDoc
+		must(t, json.Unmarshal(f.out.Bytes(), &doc))
+		return doc
+	}
+	t.Run("home", func(t *testing.T) {
+		f := ordinary(t)
+		f.account("work", "w@example.com")
+		if doc := status(f); len(doc.Problems) != 0 || len(doc.Homes) != 2 {
+			t.Fatalf("%+v", doc)
+		}
+		lock(t, f.home, 0o100)
+		f.ok("status")
+		contains(t, f.out.String(), "d@example.com", "default  available")
+		contains(t, f.errb.String(), "problem: "+f.home+" cannot be listed")
+		if doc := status(f); len(doc.Problems) != 1 || len(doc.Homes) != 1 || len(doc.Logins) != 1 || len(doc.Accounts) != 1 {
+			t.Errorf("%+v", doc)
+		}
+		// an account that cannot be seen may claim the directory, unless one is named
+		f.refused([]string{"exec"}, "IO_ERROR", "ccma run <account>")
+		f.refused([]string{"run"}, "IO_ERROR", "ccma run <account>")
+		f.starts("run", "work")
+		f.starts("run", "default")
+		f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-work")
+		f.starts("exec")
+	})
+	t.Run("homes", func(t *testing.T) {
+		f := managedFixture(t)
+		homes := filepath.Dir(f.dir("work"))
+		before := status(f)
+		lock(t, homes, 0o100)
+		f.ok("status")
+		contains(t, f.out.String(), "work", "personal")
+		contains(t, f.errb.String(), "homes cannot be listed")
+		if doc := status(f); len(doc.Problems) != 1 || len(doc.Homes) != len(before.Homes) || len(doc.Logins) != len(before.Logins) {
+			t.Errorf("%+v", doc)
+		}
+		// that directory holds no names, so nothing is open
+		f.ok("claim", "work")
+		f.starts("exec")
+		f.starts("run", "personal")
+	})
 }
