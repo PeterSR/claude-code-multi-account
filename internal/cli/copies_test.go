@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func noRun(int, SpawnSpec) (int, bool) { return 0, false }
+
+// Claude Code refuses a session that another login had last, which is so after a move until the first message.
+func TestResumeWhereItWasMovedTo(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.ok("move", id, "personal", "--yes")
+	f.ok("resume", "personal:"+id)
+	if got := strings.Join((*runs)[0].Argv[1:], " "); got != "--resume "+id+" --allow-account-switch" {
+		t.Error(got)
+	}
+
+	f, id, runs = spawnFixture(t, "org-b", "n\n", noRun)
+	f.ok("move", id, "personal", "--allow-org-change")
+	f.refused([]string{"resume", "personal:" + id}, "not started")
+	contains(t, f.out.String(), "personal belongs to another organization (org-b)", "sent to (org-a)")
+	f.ok("resume", "personal:"+id, "--allow-org-change")
+	if len(*runs) != 1 {
+		t.Errorf("%d runs", len(*runs))
+	}
+}
+
+// putCopy writes a second copy of the session of moveFixture, older than that by an hour or newer.
+func putCopy(f *fixture, dir, id string, age time.Duration) string {
+	p := f.write(dir+"/projects/"+slugOf(f.e.Cwd)+"/"+id+".jsonl", `{"type":"session-owner","accountUuid":"uuid-w","organizationUuid":"org-a"}`+"\n"+
+		`{"type":"user","cwd":"`+f.e.Cwd+`"}`+"\n")
+	at := time.Now().Add(-age)
+	must(f.t, os.Chtimes(p, at, at))
+	return p
+}
+
+// After a switch the newest copy is in one account and the record of the process in the other.
+func TestSessionThatRunsInAnotherAccount(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.account("third", "t@example.com")
+	putCopy(f, ".claude-third", id, time.Hour)
+	f.e.LibProcs = libTable{live: map[int]string{4242: "1"}}
+	f.write(".claude-third/sessions/4242.json", `{"pid":4242,"sessionId":"`+id+`","procStart":"1"}`)
+	f.refused([]string{"resume", id}, "third:"+id+" is running")
+	f.refused([]string{"resume", id, "personal", "--yes"}, "third:"+id+" is running")
+	f.refused([]string{"move", "work:" + id, "personal", "--yes"}, "third:"+id+" is running")
+	if len(*runs) != 0 {
+		t.Error("started")
+	}
+}
+
+func TestCopyThatCannotBeSeen(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude/.claude-code-multi-account.json", "{}")
+	must(t, os.Symlink(filepath.Join(f.home, "deleted"), filepath.Join(f.home, ".claude-old")))
+	f.ok("find", id)
+	f.refused([]string{"find", lostID}, "not found in any account") // a deleted account holds nothing
+	if f.errb.Len() == 0 {
+		t.Fatal("no message")
+	}
+
+	f.account("third", "t@example.com")
+	lock(t, filepath.Join(f.home, ".claude-third"), 0)
+	f.refused([]string{"find", lostID}, "IO_ERROR", ".claude-third")
+	f.ok("find", id)
+	contains(t, f.errb.String(), "warning: ", "newer copy", "~/.claude-third")
+	f.ok("find", "work:"+id)
+	if f.errb.Len() != 0 {
+		t.Errorf("%s", f.errb)
+	}
+
+	f.e.Stdin = strings.NewReader("n\nn\ny\n")
+	f.refused([]string{"resume", id}, "~/.claude-third", "work:"+id+" in place of the id")
+	f.refused([]string{"move", id, "personal", "--yes"}, "~/.claude-third")
+	if len(*runs) != 0 {
+		t.Fatal("started")
+	}
+	f.write(".claude-work/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-w","organizationUuid":"org-a"}}`)
+	f.ok("resume", id)
+	f.ok("resume", "work:"+id)
+	f.ok("pickup", id, "work")
+	contains(t, f.errb.String(), "warning: ", "~/.claude-third")
+	f.ok("move", "work:"+id, "personal", "--yes")
+}
+
+func TestResumeNeedsTheDirectory(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	must(t, os.Remove(f.e.Cwd))
+	f.refused([]string{"resume", id}, "belongs to "+f.e.Cwd, "ccma pickup "+id)
+
+	must(t, os.Mkdir(f.e.Cwd, 0o755))
+	f.write(".claude-work/projects/"+slugOf(f.e.Cwd)+"/"+lostID+".jsonl", "{}\n")
+	f.ok("resume", lostID) // it is filed under this directory
+	here := f.e.Cwd
+	f.e.Cwd = f.home
+	f.refused([]string{"resume", lostID}, "does not say which directory")
+	if len(*runs) != 1 || !same((*runs)[0].Dir, here) {
+		t.Errorf("%+v", *runs)
+	}
+}
+
+// Whose organization a session of an account without a name went to is known, though it cannot move.
+func TestPickupFromAnAccountWithoutAName(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude-clientA/.claude.json", "{}")
+	putCopy(f, ".claude-clientA", id, -time.Hour)
+	f.ok("pickup", id, "personal")
+	if strings.Contains(f.out.String(), "organization") || !strings.Contains((*runs)[0].Argv[1], ".claude-clientA") {
+		t.Errorf("%s%v", f.out, (*runs)[0].Argv)
+	}
+	f.write(".claude-bee/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-b","organizationUuid":"org-b","organizationName":"Bee"}}`)
+	f.refused([]string{"pickup", id, "bee"}, "not started")
+	contains(t, f.out.String(), "another organization (Bee)", "sent to (org-a)")
+}
+
+// Claude Code does not look for sessions in an account whose settings send them elsewhere.
+func TestAccountThatSendsItsSessionsElsewhere(t *testing.T) {
+	f, id, _ := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude-work/settings.json", `{"env":{"CLAUDE_CONFIG_DIR":"`+f.home+`/elsewhere"}}`)
+	f.refused([]string{"resume", "work:" + id}, "ACCOUNT_UNAVAILABLE", "settings.json")
+	f.refused([]string{"resume", id}, "settings.json")
+	f.ok("find", id) // the file is there all the same
+	contains(t, f.out.String(), "work:"+id)
+	contains(t, f.errb.String(), "ccma resume cannot take it", "settings.json")
+}

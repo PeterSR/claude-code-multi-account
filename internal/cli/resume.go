@@ -1,31 +1,11 @@
 package cli
 
 import (
-	"errors"
-	"strings"
+	"fmt"
+	"os"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
-
-// newest finds the session s names, the newest copy when several accounts hold one, since a move keeps
-// the original. target is the real name of the account named after it, empty when there is none.
-func (e *Env) newest(s string, target string) (id string, loc *ma.SessionLocation, to string, code int) {
-	var err error
-	if target != "" {
-		if to, err = e.account(target); err != nil {
-			return "", nil, "", e.fail(err)
-		}
-	}
-	id, locs, err := e.locate(s)
-	if err != nil {
-		return "", nil, "", e.fail(err)
-	}
-	if len(locs) == 0 {
-		e.errorf("session %s not found", s)
-		return "", nil, "", 1
-	}
-	return id, &locs[0], to, 0
-}
 
 // cmdResume resumes a session by id: where it is, or on another account after moving it there.
 func cmdResume(e *Env, args []string) int {
@@ -38,45 +18,104 @@ func cmdResume(e *Env, args []string) int {
 		e.errorf("resume starts claude and needs a terminal; use ccma move to only move a session")
 		return 1
 	}
-	id, loc, to, code := e.newest(p.Pos[0], strings.Join(p.Pos[1:], ""))
-	if code != 0 {
-		return code
+	to, h := "", (*held)(nil)
+	if len(p.Pos) == 2 {
+		if to, err = e.account(p.Pos[1]); err != nil {
+			return e.fail(err)
+		}
 	}
-	at := e.shown(loc.Account, loc.ConfigDir)
-	if to != "" && loc.Account == "" {
+	if h = e.session(p.Pos[0]); h == nil {
+		return 1
+	}
+	id, from := h.id, h.Account.Name
+	at := e.shown(from, h.Account.ConfigDir)
+	if to != "" && from == "" {
 		e.errorf("session %s is in %s, an account without a name, so it cannot be moved; ccma resume %s resumes it there", id, at, id)
 		return 1
 	}
-	c := &choice{}
-	if loc.Account != "" {
-		c = e.choiceFor(loc.Account)
+	if !e.mayMiss(h, h.SessionCopy) {
+		return 1
 	}
-	if to != "" && to != loc.Account {
+	c := &choice{}
+	if from != "" {
+		c = e.choiceFor(from)
+	}
+	if to != "" && to != from {
 		if !e.mayLaunch(to) {
 			return 1
 		}
-		// named: a bare id took the newest copy
-		yes, ok := e.mayCarry(ma.SessionRef{Account: loc.Account, SessionID: id}, to, true, p.Bools["yes"])
+		yes, ok := e.mayCarry(h, h.SessionCopy, to, true, p.Bools["yes"]) // named: a bare id took the newest copy
 		if !ok {
 			return 1
 		}
-		res, code := e.moveSession(loc.Account+":"+id, to, "Continue "+loc.Account+":"+id+" as "+to+"?",
+		res, code := e.moveSession(from+":"+id, to, "Continue "+from+":"+id+" as "+to+"?",
 			yes, p.Bools["allow-org-change"])
 		if code != 0 {
 			return code
 		}
 		return e.supervise(*resumed(res, to, p.Rest, c))
 	}
-	if loc.Status == ma.SessionLive || loc.Status == ma.SessionUnknown {
+	if h.Status == ma.SessionLive || h.Status == ma.SessionUnknown {
+		for _, o := range h.Others { // the one that runs can be in another account, after a switch
+			if o.Session.Status == h.Status && h.Session.Status != h.Status {
+				at = e.shown(o.Account.Name, o.Account.ConfigDir)
+			}
+		}
 		e.errorf("%s:%s is running, or may be; stop it first (ccma status lists it)", at, id)
 		return 1
 	}
-	if loc.Account != "" && !e.mayLaunch(loc.Account) {
+	dir, err := e.resumeDir(h)
+	if err != nil {
+		return e.fail(err)
+	}
+	args, ok := e.resumeArgs(h, p.Bools["allow-org-change"])
+	if !ok {
+		return 1
+	}
+	if from != "" && !e.mayLaunch(from) {
 		return 1
 	}
 	e.errorf("running claude as %s (the session is there)", at)
-	l := launch{account: loc.Account, configDir: loc.ConfigDir, args: append([]string{"--resume", id}, p.Rest...), dir: str(loc.Cwd, ""), from: c}
-	return e.supervise(l)
+	return e.supervise(launch{account: from, configDir: h.Account.ConfigDir, args: append(args, p.Rest...), dir: dir, from: c})
+}
+
+// resumeDir is where claude finds the session.
+func (e *Env) resumeDir(h *held) (string, error) {
+	if h.Session.Cwd == nil {
+		if ma.ProjectSlug(e.Cwd) == h.Session.Slug {
+			return e.Cwd, nil // its transcript does not say, but this is the project it is filed under
+		}
+		return "", fmt.Errorf("the transcript does not say which directory session %s belongs to; go there and run this again: %s", h.id, h.Session.TranscriptPath)
+	}
+	if fi, err := os.Stat(*h.Session.Cwd); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("session %s belongs to %s, which is not there, and claude finds it only from there; ccma pickup %s starts a new conversation from it", h.id, *h.Session.Cwd, h.id)
+	}
+	return *h.Session.Cwd, nil
+}
+
+// resumeArgs are the arguments that resume a session on its own account. Claude Code refuses one that another
+// login had last, as after a move, unless it is told that this is meant.
+func (e *Env) resumeArgs(h *held, allowOrg bool) (args []string, ok bool) {
+	args = []string{"--resume", h.id}
+	locs, err := ma.LocateSessionWith(e.Inputs(), h.id, ma.LocateOptions{Accounts: []ma.AccountPlace{h.Account}})
+	if err != nil || len(locs) == 0 || locs[0].Owner == nil || h.Account.Login == nil {
+		return args, true
+	}
+	owner, login := locs[0].Owner, h.Account.Login
+	if owner.AccountUUID == nil || owner.OrganizationUUID == nil || *owner.AccountUUID == login.AccountUUID && *owner.OrganizationUUID == login.OrganizationUUID {
+		return args, true
+	}
+	at := e.shown(h.Account.Name, h.Account.ConfigDir)
+	orgs, err := ma.OrganizationsFor(e.Inputs(), h.Session, h.Account)
+	if err != nil {
+		e.fail(err)
+		return nil, false
+	}
+	if !e.orgConsent(orgs, at, "Its admins may be able to read the whole history once it continues there.", "Resume it as "+at+" anyway?", allowOrg) {
+		e.errorf("not started; pass --allow-org-change to start without asking")
+		return nil, false
+	}
+	return append(args, "--allow-account-switch"), true
 }
 
 // cmdPickup starts a new conversation in this directory that begins by reading the end of another
@@ -91,15 +130,22 @@ func cmdPickup(e *Env, args []string) int {
 		e.errorf("pickup starts claude and needs a terminal")
 		return 1
 	}
-	id, loc, to, code := e.newest(p.Pos[0], strings.Join(p.Pos[1:], ""))
-	if code != 0 {
-		return code
-	}
 	var c *choice
-	if to != "" {
+	if len(p.Pos) == 2 {
+		to, err := e.account(p.Pos[1])
+		if err != nil {
+			return e.fail(err)
+		}
 		c = e.choiceFor(to)
-	} else if c, err = e.chooseHere(p.Rest); err != nil {
-		return e.fail(err)
+	}
+	h := e.session(p.Pos[0])
+	if h == nil {
+		return 1
+	}
+	if c == nil {
+		if c, err = e.chooseHere(p.Rest); err != nil {
+			return e.fail(err)
+		}
 	}
 	if c.name == "" {
 		e.errorf("CLAUDE_CONFIG_DIR is not an account; name the account to use")
@@ -108,49 +154,35 @@ func cmdPickup(e *Env, args []string) int {
 	if !e.mayLaunch(c.name) {
 		return 1
 	}
-	if c.name != loc.Account {
-		crosses, err := e.crossesOrg(loc, id, c.name)
+	a, err := e.find(c.name)
+	if err != nil {
+		return e.fail(err)
+	}
+	if c.name != h.Account.Name {
+		orgs, err := ma.OrganizationsFor(e.Inputs(), h.Session, a)
 		if err != nil {
 			return e.fail(err)
 		}
-		if !e.orgConsent(crosses, c.name, "Its admins may be able to read what claude reads of the history.",
+		if !e.orgConsent(orgs, c.name, "Its admins may be able to read what claude reads of the history.",
 			"Read it as "+c.name+" anyway?", p.Bools["allow-org-change"]) {
 			e.errorf("not started; pass --allow-org-change to start without asking")
 			return 1
 		}
 	}
-	a, err := e.find(c.name)
-	if err != nil {
-		return e.fail(err)
+	if why := e.unseen(h); why != "" {
+		e.errorf("warning: %s", why)
 	}
 	e.announce(c, a.OverriddenBy, true)
 	// the prompt comes first: a flag that takes several values would swallow it
-	return e.supervise(launch{account: c.name, args: append([]string{pickupPrompt(loc)}, p.Rest...), from: c})
+	return e.supervise(launch{account: c.name, args: append([]string{pickupPrompt(h)}, p.Rest...), from: c})
 }
 
-// crossesOrg says whether another account that reads a session is in another organization than it has
-// been sent to. The library says it only for a session that can move, which reading does not need.
-func (e *Env) crossesOrg(loc *ma.SessionLocation, id, to string) (ma.Tri, error) {
-	if loc.Account == "" {
-		return ma.TriUnknown, nil // no move is planned for an account without a name
+func pickupPrompt(h *held) string {
+	s := "Pick up the work of an earlier Claude Code session. Its transcript is " + h.Session.TranscriptPath + "."
+	if h.Session.Cwd != nil {
+		s += " It worked in " + *h.Session.Cwd + "."
 	}
-	plan, err := ma.PlanMove(e.Inputs(), loc.Account+":"+id, to) // changes nothing
-	var known *ma.Error
-	if errors.As(err, &known) && (known.Code == ma.CodeDestinationBlocked || known.Code == ma.CodeSourceBlocked) {
-		return ma.TriUnknown, nil
-	}
-	if err != nil {
-		return ma.TriUnknown, err
-	}
-	return plan.CrossesOrg, nil
-}
-
-func pickupPrompt(loc *ma.SessionLocation) string {
-	s := "Pick up the work of an earlier Claude Code session. Its transcript is " + loc.TranscriptPath + "."
-	if loc.Cwd != nil {
-		s += " It worked in " + *loc.Cwd + "."
-	}
-	if loc.Status == ma.SessionLive {
+	if h.Status == ma.SessionLive {
 		s += " It is still running, so do not change files it may be working on."
 	}
 	return s + " The file is JSON lines and can be large: read its last messages first, and go further back only for" +

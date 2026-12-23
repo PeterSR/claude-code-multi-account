@@ -202,6 +202,7 @@ func TestMoveWiring(t *testing.T) {
 	f := useFixture(t)
 	m := &fakeMover{}
 	f.e.Mover = m
+	f.write(".claude-work/projects/-x/abc.jsonl", "{}\n")
 	if code := f.run("move", "work:abc", "personal", "--yes"); code != 0 || m.got != "work/abc/personal" {
 		t.Fatalf("%d %q", code, m.got)
 	}

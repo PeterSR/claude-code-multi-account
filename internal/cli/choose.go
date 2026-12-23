@@ -113,7 +113,6 @@ func (e *Env) chooseHere(args []string) (*choice, error) {
 	if err != nil || c.bound {
 		return c, err
 	}
-	const instead = ", so whether it claims this directory is not known; `ccma run <account>` starts the one you name"
 	l, err := ma.LaunchEnv(e.Inputs(), e.resolveOptions())
 	var le *ma.Error
 	if errors.As(err, &le) && le.Code == ma.CodeIOError {
@@ -142,21 +141,19 @@ func (e *Env) chooseHere(args []string) (*choice, error) {
 		}
 	}
 	for _, u := range d.Unavailable {
-		if seen[u.Key] || u.Name == "" || u.Name == u.Home {
-			continue // only an account with a name can claim
+		if seen[u.Key] || u.Name == "" || u.Name == u.Home || u.State == ma.StateGone {
+			continue // only an account with a name can claim, and one that was deleted claims nothing
 		}
 		seen[u.Key] = true
 		at := u.Name + " (" + e.tilde(u.ConfigDir) + ")"
 		switch u.State {
-		case ma.StateDangling:
-			e.errorf("warning: %s leads nowhere%s", at, instead)
 		case ma.StateConflict:
-			e.errorf("warning: %s means two directories%s", at, instead)
+			e.errorf("warning: %s means two directories, so whether it claims this directory is not known; `ccma run <account>` starts the one you name", at)
 		default:
 			dir := e.tilde(u.ConfigDir)
 			s := &stopped{err: &ma.Error{Code: ma.CodeAccountUnavailable, Message: at + " cannot be read"}, lines: []string{
 				"It may be the account for this directory, so no other one is started. What you can do:",
-				"  make " + dir + " readable, or remove it if you do not need it"}}
+				"  make " + dir + " readable, or remove it if you do not need it. If it is on a drive, mount that"}}
 			if name := e.startable(c.name); name != "" {
 				s.lines = append(s.lines, "  `ccma claim "+name+" ~` uses "+name+" for good, for everything below your home directory; give another directory in place of ~ for less")
 				s.lines = append(s.lines, e.runOnce(name)...)

@@ -165,8 +165,10 @@ func TestPickupWhereAMoveIsBlocked(t *testing.T) {
 	f.write("shared/x", "")
 	must(t, os.Symlink(filepath.Join(f.home, "shared"), filepath.Join(f.home, ".claude-personal", "projects")))
 	f.refused([]string{"move", id, "personal", "--yes"}, "DESTINATION_BLOCKED")
-	f.refused([]string{"pickup", id, "personal"}, "not started") // it then cannot tell whose organization it is
-	f.ok("pickup", id, "personal", "--allow-org-change")
+	f.ok("pickup", id, "personal")
+	if strings.Contains(f.out.String(), "organization") {
+		t.Errorf("asked: %s", f.out)
+	}
 	if len(*runs) != 1 {
 		t.Errorf("%d runs", len(*runs))
 	}
@@ -238,17 +240,25 @@ func TestAdviceNamesAnAccountThatStarts(t *testing.T) {
 	}
 }
 
-// A link that leads nowhere is an account that was removed, or on a drive that is not mounted: a warning.
+// The link of a deleted account claims nothing. When its drive may be missing, nobody knows what it claims.
 func TestAccountThatIsGone(t *testing.T) {
 	f := ordinary(t)
-	must(t, os.Symlink(filepath.Join(f.home, "away"), filepath.Join(f.home, ".claude-old")))
+	link := filepath.Join(f.home, ".claude-old")
+	must(t, os.Symlink(filepath.Join(f.home, "away"), link))
 	for _, cmd := range []string{"exec", "run", "which"} {
 		if cmd == "which" {
 			f.ok(cmd)
 		} else {
 			f.starts(cmd)
 		}
-		contains(t, f.errb.String(), "warning: ", "~/.claude-old", "leads nowhere")
+		if s := f.errb.String(); strings.Contains(s, "old") {
+			t.Errorf("%s: %s", cmd, s)
+		}
+	}
+	must(t, os.Remove(link))
+	must(t, os.Symlink(filepath.Join(f.home, "drive", "claude", "old"), link))
+	for _, cmd := range []string{"exec", "run", "which"} {
+		f.refused([]string{cmd}, "~/.claude-old", "mount")
 	}
 }
 

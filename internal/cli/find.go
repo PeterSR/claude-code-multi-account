@@ -1,25 +1,72 @@
 package cli
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
-// locate finds a session in every account by its id, or in one account by <account>:<id>.
-func (e *Env) locate(s string) (id string, locs []ma.SessionLocation, err error) {
-	in := e.Inputs()
-	if !strings.Contains(s, ":") {
-		locs, err = ma.LocateSession(in, s)
-		return s, locs, err
+// held is a session that was asked for by its id: the copy to go on with first, then those of other accounts.
+type held struct {
+	*ma.FoundSession
+	id string
+	// asked is true when the user named the account.
+	asked bool
+}
+
+// copies are all accounts that have the session, the one to go on with first.
+func (h *held) copies() []ma.SessionCopy {
+	return append([]ma.SessionCopy{h.SessionCopy}, h.Others...)
+}
+
+// session finds a session in every account by its id, or in one account by <account>:<id>. It says what is
+// wrong when it returns nil.
+func (e *Env) session(s string) *held {
+	account, id, asked := strings.Cut(s, ":")
+	if !asked {
+		id = s
 	}
-	ref, err := ma.ParseSessionRef(s)
-	if err != nil {
-		return "", nil, err
+	f, err := ma.FindSession(e.Inputs(), s, ma.FindSessionOptions{})
+	var known *ma.Error
+	switch {
+	case errors.As(err, &known) && known.Code == ma.CodeSessionNotFound:
+		e.errorf("session %s not found in %s; ccma find %s looks in every account", id, account, id)
+	case err != nil:
+		e.fail(err)
+	case f == nil:
+		e.errorf("session %s not found in any account", id)
+	default:
+		return &held{f, id, asked}
 	}
-	locs, err = ma.LocateSession(in, ref.SessionID, ref.Account)
-	return ref.SessionID, locs, err
+	return nil
+}
+
+// unseen says what keeps a newer copy from being seen, empty when nothing does. An account in front of the id
+// settles which copy is meant.
+func (e *Env) unseen(h *held) string {
+	if h.asked || len(h.Unread) == 0 {
+		return ""
+	}
+	return "there may be a newer copy of " + h.id + " that cannot be seen, because of " + e.tilde(h.Unread[0])
+}
+
+// mayMiss asks before a copy goes on while a newer one may be out of sight.
+func (e *Env) mayMiss(h *held, c ma.SessionCopy) bool {
+	why := e.unseen(h)
+	if why == "" {
+		return true
+	}
+	e.errorf("%s", why)
+	if e.confirm("Go on with the copy in "+e.shown(c.Account.Name, c.Account.ConfigDir)+"?", false) {
+		return true
+	}
+	e.errorf("nothing was started or moved")
+	if c.Account.Name != "" {
+		e.errorf("%s:%s in place of the id says that this copy is meant", c.Account.Name, h.id)
+	}
+	return false
 }
 
 func cmdFind(e *Env, args []string) int {
@@ -28,29 +75,37 @@ func cmdFind(e *Env, args []string) int {
 		e.errorf("usage: ccma find [account:]<session-id>")
 		return 2
 	}
-	id, locs, err := e.locate(p.Pos[0])
+	// every file with that id, also one that Claude Code would not resume, with what its transcript says
+	id, in := p.Pos[0], []string(nil)
+	if strings.Contains(id, ":") {
+		ref, err := ma.ParseSessionRef(id)
+		if err != nil {
+			return e.fail(err)
+		}
+		id, in = ref.SessionID, []string{ref.Account}
+	}
+	locs, err := ma.LocateSession(e.Inputs(), id, in...)
 	if err != nil {
 		return e.fail(err)
 	}
 	if len(locs) == 0 {
-		if account, _, ok := strings.Cut(p.Pos[0], ":"); ok {
-			e.errorf("session %s not found in %s; ccma find %s looks in every account", id, account, id)
-		} else {
-			e.errorf("session %s not found in any account", id)
-		}
+		e.session(p.Pos[0]) // says why, and what could not be looked into
 		return 1
 	}
 	for _, l := range locs {
-		cwd := "?"
-		if l.Cwd != nil {
-			cwd = *l.Cwd
-		}
-		e.printf("%s:%s  %s  %s  cwd %s", e.shown(l.Account, l.ConfigDir), id, l.Mtime, l.Status, cwd)
+		e.printf("%s:%s  %s  %s  cwd %s", e.shown(l.Account, l.ConfigDir), id, l.Mtime, l.Status, str(l.Cwd, "?"))
 		line := "  " + l.TranscriptPath
 		if len(l.OrgsSeen) > 0 {
 			line += "  orgs seen: " + strings.Join(l.OrgsSeen, ", ")
 		}
 		e.printf("%s", line)
+	}
+	if f, err := ma.FindSession(e.Inputs(), p.Pos[0], ma.FindSessionOptions{NoLogins: true}); err != nil {
+		e.errorf("warning: ccma resume cannot take it: %v", err)
+	} else if f != nil {
+		if why := e.unseen(&held{f, id, in != nil}); why != "" {
+			e.errorf("warning: %s", why)
+		}
 	}
 	return 0
 }

@@ -97,7 +97,8 @@ something else decides, `exec`, `run` and `which` then stop and say which direct
 - choose one for this time only: `ccma run default`.
 
 When the home directory itself cannot be listed, `ccma claim` does not work either: make it readable, or use
-`ccma run`. A `~/.claude-<name>` that leads nowhere gives only a warning.
+`ccma run`. A link `~/.claude-<name>` that is left of a deleted account is passed over. One to a drive that is not mounted stops them like a
+directory that cannot be read.
 
 `ccma exec` and `ccma run` do not pass on `CLAUDE_SECURESTORAGE_CONFIG_DIR`, also when there is only one account
 or `CLAUDE_CONFIG_DIR` is set: with it every account would use the login of one directory. If you keep your
@@ -121,9 +122,12 @@ choice.
     ccma pickup <id>             a new conversation here, which reads the end of the old one and tells you
                                  where it stopped
 
-The id can have its account in front, `work:<id>`. Without it every account is searched, and the newest
-copy is used. `pickup` leaves the session as it is, so it also works for one that is still running, and it
-uses the directory's account unless you name one. Both ask before another organization gets to see the
+The id can have its account in front, `work:<id>`. Without it every account is searched, and the newest copy
+is used. When an account cannot be read, a newer copy can be there, so `resume` and `move` ask first, and
+`work:<id>` says that you mean that one. `resume` stops when the session runs in any account, and when its
+directory is not there any more. After a move it goes on under the new login, and asks again if that is in
+another organization. `pickup` leaves the session as it is, so it also works for one that is still running,
+and it uses the directory's account unless you name one. Both ask before another organization gets to see the
 conversation.
 
 A session can also be in a directory without an account name, such as `~/.claude-ClientA` or the one that

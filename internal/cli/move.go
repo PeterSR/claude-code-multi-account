@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"slices"
 	"strings"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -18,11 +17,15 @@ func cmdMove(e *Env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	ref, code := e.moveSource(p.Pos[0], target)
-	if code != 0 {
-		return code
+	h := e.session(p.Pos[0])
+	if h == nil {
+		return 1
 	}
-	yes, ok := e.mayCarry(ref, target, strings.Contains(p.Pos[0], ":"), p.Bools["yes"])
+	from := e.moveSource(h, target)
+	if from == nil || !e.mayMiss(h, *from) {
+		return 1
+	}
+	yes, ok := e.mayCarry(h, *from, target, h.asked, p.Bools["yes"])
 	if !ok {
 		return 1
 	}
@@ -30,80 +33,65 @@ func cmdMove(e *Env, args []string) int {
 	if m == nil {
 		m = libMover{}
 	}
-	return m.Move(e, ref, target, yes, p.Bools["allow-org-change"])
+	return m.Move(e, ma.SessionRef{Account: from.Account.Name, SessionID: h.id}, target, yes, p.Bools["allow-org-change"])
 }
 
-// moveSource reads what to move. A bare id stands for the one other account that holds the session:
+// moveSource is the copy to move. A bare id stands for the one other account that holds the session:
 // a move keeps the original, so several can, and then the user has to say which.
-func (e *Env) moveSource(s, target string) (ma.SessionRef, int) {
-	if strings.Contains(s, ":") {
-		ref, err := ma.ParseSessionRef(s)
-		if err != nil {
-			return ma.SessionRef{}, e.fail(err)
-		}
-		return ref, 0
+func (e *Env) moveSource(h *held, target string) *ma.SessionCopy {
+	if h.asked && h.Account.Name != "" {
+		return &h.SessionCopy
 	}
-	_, locs, err := e.locate(s)
-	if err != nil {
-		return ma.SessionRef{}, e.fail(err)
-	}
-	var from []string
+	var from []*ma.SessionCopy
+	var names []string
 	unnamed := ""
-	for _, l := range locs {
-		if l.Account == "" {
-			unnamed = e.shown("", l.ConfigDir)
-		} else if l.Account != target && !slices.Contains(from, l.Account) {
-			from = append(from, l.Account)
+	for _, c := range h.copies() {
+		if c.Account.Name == "" {
+			unnamed = e.shown("", c.Account.ConfigDir)
+		} else if c.Account.Name != target {
+			from, names = append(from, &c), append(names, c.Account.Name)
 		}
 	}
 	switch {
 	case len(from) == 1:
-		return ma.SessionRef{Account: from[0], SessionID: s}, 0
+		return from[0]
 	case len(from) > 1:
-		e.errorf("session %s is in %s; say which one to move, for example %s:%s", s, strings.Join(from, " and "), from[0], s)
+		e.errorf("session %s is in %s; say which one to move, for example %s:%s", h.id, strings.Join(names, " and "), names[0], h.id)
 	case unnamed != "":
-		e.errorf("session %s is in %s, an account without a name, so it cannot be moved", s, unnamed)
-	case len(locs) > 0:
-		e.errorf("session %s is already in %s, and in no other account", s, target)
+		e.errorf("session %s is in %s, an account without a name, so it cannot be moved", h.id, unnamed)
 	default:
-		e.errorf("session %s not found in any account", s)
+		e.errorf("session %s is already in %s, and in no other account", h.id, target)
 	}
-	return ma.SessionRef{}, 1
+	return nil
 }
 
-// mayCarry looks for a newer copy of a session in an account without a name, which cannot be moved. The
-// older one goes only when the user named its account or says so now, and then needs no second question.
-func (e *Env) mayCarry(ref ma.SessionRef, target string, named, yes bool) (answered, ok bool) {
-	s := ref.Account + ":" + ref.SessionID
-	locs, err := ma.LocateSession(e.Inputs(), ref.SessionID)
-	if err != nil {
-		if !named {
-			e.fail(err)
+// mayCarry looks at the copies that stay behind. One that runs is a reason to stop. A newer one in an account
+// without a name cannot be moved: the older one goes only when the user named its account or says so now, and
+// then needs no second question.
+func (e *Env) mayCarry(h *held, from ma.SessionCopy, target string, named, yes bool) (answered, ok bool) {
+	s := from.Account.Name + ":" + h.id
+	newer := ""
+	for _, c := range h.copies() {
+		at := e.shown(c.Account.Name, c.Account.ConfigDir)
+		if st := c.Session.Status; c.Account.Key != from.Account.Key && c.Account.Name != target && (st == ma.SessionLive || st == ma.SessionUnknown) {
+			e.errorf("%s:%s is running, or may be; stop it first (ccma status lists it)", at, h.id)
 			return yes, false
 		}
-		e.errorf("warning: cannot look for a newer copy of %s: %v", s, err)
-		return yes, true
-	}
-	newer, from := "", e.known(ref.Account)
-	for _, l := range locs { // newest first
-		if l.Account == from {
-			break
-		}
-		if l.Account == "" && newer == "" {
-			newer = l.ConfigDir
+		if c.Account.Name == "" && newer == "" && c.Session.Mtime > from.Session.Mtime {
+			newer = at
 		}
 	}
 	if newer == "" {
 		return yes, true
 	}
-	e.errorf("a newer copy of %s is in %s, an account without a name, so that one cannot be moved", s, e.tilde(newer))
+	e.errorf("a newer copy of %s is in %s, an account without a name, so that one cannot be moved", s, newer)
 	if named {
 		return yes, true
 	}
-	if !yes && e.confirm("Go on with the older copy in "+ref.Account+"?", false) {
+	if !yes && e.confirm("Go on with the older copy in "+from.Account.Name+"?", false) {
 		return true, true
 	}
-	e.errorf("nothing was moved; `ccma resume %s` goes on with the newer copy, `ccma move %s %s` moves the older one", ref.SessionID, s, target)
+	e.errorf("nothing was moved; `ccma resume %s` goes on with the newer copy, `ccma move %s %s` moves the older one", h.id, s, target)
 	return yes, false
 }
 
@@ -163,7 +151,7 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 		return nil, 1
 	}
 	if plan.CrossesOrg != ma.TriFalse {
-		if !e.orgConsent(plan.CrossesOrg, target, "Its admins may be able to read the whole history once it continues there.",
+		if !e.orgConsent(e.organizations(s, target, plan.CrossesOrg), target, "Its admins may be able to read the whole history once it continues there.",
 			"Move it to "+target+" anyway?", allowOrg) {
 			e.errorf("not moved; pass --allow-org-change to move without asking")
 			return nil, 1
@@ -179,17 +167,33 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 	return res, 0
 }
 
+// organizations are those of a move, to ask with. The plan of the library says only whether they differ.
+func (e *Env) organizations(s, target string, crosses ma.Tri) *ma.Organizations {
+	if f, err := ma.FindSession(e.Inputs(), s, ma.FindSessionOptions{NoLogins: true}); err == nil && f != nil {
+		if orgs, err := ma.OrganizationsOf(e.Inputs(), f.Session, target); err == nil && orgs.Crosses == crosses {
+			return orgs
+		}
+	}
+	return &ma.Organizations{Crosses: crosses}
+}
+
 // orgConsent asks before a conversation reaches another organization than it has been sent to. It
 // is true without a question when it does not.
-func (e *Env) orgConsent(crosses ma.Tri, target, consequence, question string, allowed bool) bool {
-	if crosses == ma.TriFalse {
+func (e *Env) orgConsent(orgs *ma.Organizations, target, consequence, question string, allowed bool) bool {
+	called := func(o *ma.Organization) string {
+		if o == nil {
+			return ""
+		}
+		return " (" + str(o.Name, o.UUID) + ")"
+	}
+	switch orgs.Crosses {
+	case ma.TriFalse:
 		return true
+	case ma.TriTrue:
+		e.printf("%s belongs to another organization%s than this conversation has been sent to%s.", target, called(orgs.To), called(orgs.From))
+	default:
+		e.printf("%s may belong to another organization (it cannot be told) than this conversation has been sent to%s.", target, called(orgs.From))
 	}
-	what := "belongs to another organization"
-	if crosses == ma.TriUnknown {
-		what = "may belong to another organization (it cannot be told)"
-	}
-	e.printf("%s %s than this conversation has been sent to.", target, what)
 	e.printf("%s", consequence)
 	return allowed || e.confirm(question, false)
 }

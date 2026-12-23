@@ -14,6 +14,7 @@ func TestResumeWhereItIs(t *testing.T) {
 		if !bare {
 			ref = "work:" + id
 		}
+		f.write(".claude-work/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-w","organizationUuid":"org-a"}}`)
 		f.e.Cwd = f.home
 		if f.run("resume", ref, "--", "--model", "opus") != 0 || len(*runs) != 1 {
 			t.Fatalf("%s%s", f.out, f.errb)
