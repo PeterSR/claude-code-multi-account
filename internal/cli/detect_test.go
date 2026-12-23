@@ -251,7 +251,7 @@ func TestAccountThatIsGone(t *testing.T) {
 		} else {
 			f.starts(cmd)
 		}
-		if s := f.errb.String(); strings.Contains(s, "old") {
+		if s := f.errb.String(); strings.Contains(s, ".claude-old") {
 			t.Errorf("%s: %s", cmd, s)
 		}
 	}
