@@ -211,7 +211,7 @@ func (e *Env) printAccounts(doc *statusDoc) {
 				line += "  has no name, give it one with `ccma alias add " + h.Name + " <name>`"
 			}
 			if h.State != ma.StateOK {
-				line += "  " + h.State
+				line += "  " + stateText(h.State)
 			} else if a := byName[h.Name]; a != nil {
 				line += a.text()
 			}
@@ -229,6 +229,16 @@ func (e *Env) printAccounts(doc *statusDoc) {
 	}
 	list(" not signed in", func(h *ma.Home) bool { return h.State == ma.StateOK && h.Login == nil })
 	list(" other", func(*ma.Home) bool { return true })
+}
+
+func stateText(state string) string {
+	switch state {
+	case ma.StateGone:
+		return "gone, nothing is there"
+	case ma.StateUnreadable:
+		return "cannot be read now"
+	}
+	return state
 }
 
 func (a *statusAccount) text() string {

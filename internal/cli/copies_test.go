@@ -79,7 +79,6 @@ func TestCopyThatCannotBeSeen(t *testing.T) {
 	if len(*runs) != 0 {
 		t.Fatal("started")
 	}
-	f.write(".claude-work/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-w","organizationUuid":"org-a"}}`)
 	f.ok("resume", id)
 	f.ok("resume", "work:"+id)
 	f.ok("pickup", id, "work")
@@ -121,9 +120,77 @@ func TestPickupFromAnAccountWithoutAName(t *testing.T) {
 func TestAccountThatSendsItsSessionsElsewhere(t *testing.T) {
 	f, id, _ := spawnFixture(t, "org-a", "", noRun)
 	f.write(".claude-work/settings.json", `{"env":{"CLAUDE_CONFIG_DIR":"`+f.home+`/elsewhere"}}`)
-	f.refused([]string{"resume", "work:" + id}, "ACCOUNT_UNAVAILABLE", "settings.json")
+	f.refused([]string{"resume", "work:" + id}, "sessions are in "+f.home+"/elsewhere", "settings.json", "ccma run <account> -- --resume")
 	f.refused([]string{"resume", id}, "settings.json")
 	f.ok("find", id) // the file is there all the same
 	contains(t, f.out.String(), "work:"+id)
 	contains(t, f.errb.String(), "ccma resume cannot take it", "settings.json")
+
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude-personal/settings.json", `{"env":{"CLAUDE_CONFIG_DIR":"`+f.home+`/elsewhere"}}`)
+	f.refused([]string{"move", "work:" + id, "personal", "--yes", "--allow-org-change"}, "personal: ", "elsewhere", "nothing was moved")
+	f.ok("find", id)
+	contains(t, f.errb.String(), "~/.claude-personal/settings.json sends the sessions of its account elsewhere")
+	f.write("elsewhere/.claude.json", "{}") // it is looked in when it is an account of its own
+	f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, "elsewhere")
+	f.ok("resume", id)
+	if len(*runs) != 1 {
+		t.Errorf("%d runs", len(*runs))
+	}
+}
+
+// What replaces a login, or nobody being signed in, is what the question says. Without a question it is a warning.
+func TestQuestionSaysWhyItCannotBeTold(t *testing.T) {
+	key := `{"env":{"ANTHROPIC_API_KEY":"x"}}`
+	for name, c := range map[string]struct{ file, content, want string }{
+		"key of the target":  {".claude-personal/settings.json", key, "personal may send this conversation to another organization than before: something, such as an API key"},
+		"key of the source":  {".claude-work/settings.json", key, "replaces the login of the account it is in"},
+		"nobody signed in":   {".claude-personal/.claude.json", "{}", "nobody is signed in there"},
+		"old transcript":     {".claude-work/projects/", `{"type":"user","cwd":"CWD"}` + "\n", "does not say everywhere"},
+		"other organization": {".claude-personal/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-p","organizationUuid":"org-b","organizationName":"Bee"}}`, "personal belongs to another organization (Bee) than this conversation has been sent to (org-a)."},
+	} {
+		f, id, runs := spawnFixture(t, "org-a", "", noRun)
+		if strings.HasSuffix(c.file, "/") {
+			c.file += slugOf(f.e.Cwd) + "/" + id + ".jsonl"
+		}
+		f.write(c.file, strings.ReplaceAll(c.content, "CWD", f.e.Cwd))
+		for _, cmd := range []string{"move", "pickup"} {
+			if f.run(cmd, "work:"+id, "personal") != 1 || !strings.Contains(f.out.String(), c.want) {
+				t.Errorf("%s, %s: %s%s", name, cmd, f.out, f.errb)
+			}
+		}
+		if len(*runs) != 0 {
+			t.Errorf("%s: started", name)
+		}
+	}
+
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude-work/settings.json", key)
+	f.ok("resume", id)
+	contains(t, f.errb.String(), "warning: these still override the login: ANTHROPIC_API_KEY")
+	if f.out.Len() != 0 || len(*runs) != 1 {
+		t.Errorf("asked: %s", f.out)
+	}
+}
+
+// Somebody else has signed in to the account of the session since, so going on there reaches another organization.
+func TestAnotherOrganizationInTheSameAccount(t *testing.T) {
+	f, id, runs := spawnFixture(t, "org-a", "", noRun)
+	f.write(".claude-work/.claude.json", `{"oauthAccount":{"accountUuid":"uuid-x","organizationUuid":"org-x"}}`)
+	for _, args := range [][]string{{"resume", id}, {"pickup", id, "work"}} {
+		f.refused(args, "not started")
+		contains(t, f.out.String(), "work belongs to another organization (org-x)", "sent to (org-a)")
+	}
+	f.ok("resume", id, "--allow-org-change")
+	if len(*runs) != 1 || strings.Join((*runs)[0].Argv[1:], " ") != "--resume "+id+" --allow-account-switch" {
+		t.Errorf("%+v", *runs)
+	}
+}
+
+func TestStatusOfAccountsThatAreAway(t *testing.T) {
+	f := ordinary(t)
+	must(t, os.Symlink(filepath.Join(f.home, "away"), filepath.Join(f.home, ".claude-old")))
+	must(t, os.Symlink(filepath.Join(f.home, "drive", "claude"), filepath.Join(f.home, ".claude-usb")))
+	f.ok("status")
+	contains(t, f.out.String(), "old  gone, nothing is there", "usb  cannot be read now")
 }

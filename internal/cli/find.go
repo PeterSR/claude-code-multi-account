@@ -11,7 +11,6 @@ import (
 // held is a session that was asked for by its id: the copy to go on with first, then those of other accounts.
 type held struct {
 	*ma.FoundSession
-	id string
 	// asked is true when the user named the account.
 	asked bool
 }
@@ -24,21 +23,18 @@ func (h *held) copies() []ma.SessionCopy {
 // session finds a session in every account by its id, or in one account by <account>:<id>. It says what is
 // wrong when it returns nil.
 func (e *Env) session(s string) *held {
-	account, id, asked := strings.Cut(s, ":")
-	if !asked {
-		id = s
-	}
 	f, err := ma.FindSession(e.Inputs(), s, ma.FindSessionOptions{})
 	var known *ma.Error
 	switch {
 	case errors.As(err, &known) && known.Code == ma.CodeSessionNotFound:
+		account, id, _ := strings.Cut(s, ":")
 		e.errorf("session %s not found in %s; ccma find %s looks in every account", id, account, id)
 	case err != nil:
 		e.fail(err)
 	case f == nil:
-		e.errorf("session %s not found in any account", id)
+		e.errorf("session %s not found in any account", s)
 	default:
-		return &held{f, id, asked}
+		return &held{f, strings.Contains(s, ":")}
 	}
 	return nil
 }
@@ -49,7 +45,14 @@ func (e *Env) unseen(h *held) string {
 	if h.asked || len(h.Unread) == 0 {
 		return ""
 	}
-	return "there may be a newer copy of " + h.id + " that cannot be seen, because of " + e.tilde(h.Unread[0])
+	why := make([]string, len(h.Unread))
+	for i, u := range h.Unread {
+		why[i] = e.tilde(u.Path) + " cannot be read"
+		if u.Code == ma.CodeConfigDirRedirected {
+			why[i] = e.tilde(u.Path) + " sends the sessions of its account elsewhere"
+		}
+	}
+	return "there may be a newer copy of " + h.ID + " that cannot be seen: " + strings.Join(why, ", ")
 }
 
 // mayMiss asks before a copy goes on while a newer one may be out of sight.
@@ -64,9 +67,34 @@ func (e *Env) mayMiss(h *held, c ma.SessionCopy) bool {
 	}
 	e.errorf("nothing was started or moved")
 	if c.Account.Name != "" {
-		e.errorf("%s:%s in place of the id says that this copy is meant", c.Account.Name, h.id)
+		e.errorf("%s:%s in place of the id says that this copy is meant", c.Account.Name, h.ID)
 	}
 	return false
+}
+
+// running refuses a session that runs, or may run, in any account that has it: after a switch of ~/.claude that can be
+// another one than the one with the newest copy.
+func (e *Env) running(h *held) bool {
+	at := h.SessionCopy
+	for _, c := range h.Others {
+		if at.Session.Status != h.Status && c.Session.Status == h.Status {
+			at = c
+		}
+	}
+	return e.busy(e.shown(at.Account.Name, at.Account.ConfigDir)+":"+h.ID, h.Status)
+}
+
+// busy refuses a session by its status in one account.
+func (e *Env) busy(session, status string) bool {
+	switch status {
+	case ma.SessionLive:
+		e.errorf("%s is running; stop it first (ccma status lists it)", session)
+	case ma.SessionUnknown:
+		e.errorf("%s may be running (its process cannot be checked); stop it first", session)
+	default:
+		return false
+	}
+	return true
 }
 
 func cmdFind(e *Env, args []string) int {
@@ -103,7 +131,7 @@ func cmdFind(e *Env, args []string) int {
 	if f, err := ma.FindSession(e.Inputs(), p.Pos[0], ma.FindSessionOptions{NoLogins: true}); err != nil {
 		e.errorf("warning: ccma resume cannot take it: %v", err)
 	} else if f != nil {
-		if why := e.unseen(&held{f, id, in != nil}); why != "" {
+		if why := e.unseen(&held{f, in != nil}); why != "" {
 			e.errorf("warning: %s", why)
 		}
 	}

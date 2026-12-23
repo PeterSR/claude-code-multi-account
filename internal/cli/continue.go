@@ -187,7 +187,7 @@ func cmdContinue(e *Env, args []string) int {
 		return 1
 	}
 	h := e.session(from + ":" + id)
-	if h == nil {
+	if h == nil || e.running(h) {
 		return 1
 	}
 	yes, ok := e.mayCarry(h, h.SessionCopy, target, p.Strs["from"] != "", p.Bools["yes"])

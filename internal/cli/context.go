@@ -22,7 +22,8 @@ const pluginName = "multi-account-for-claude-code"
 func cmdContext(e *Env, args []string) int {
 	switch {
 	case len(args) == 0:
-		text, err := e.contextText("")
+		current, _ := e.hookAccount(map[string]any{}, ma.DetectOptions{NoLogins: true})
+		text, err := e.contextText(current)
 		if err != nil {
 			return e.fail(err)
 		}
@@ -59,7 +60,12 @@ func contextHook(e *Env) (code int) {
 	if event != "SessionStart" && event != "SubagentStart" {
 		return 0
 	}
-	text, err := e.contextText(transcriptOf(input))
+	current, err := e.hookAccount(input, ma.DetectOptions{NoLogins: true})
+	if err != nil {
+		e.errorf("ccma: %v", err)
+		return 0
+	}
+	text, err := e.contextText(current)
 	if err != nil {
 		e.errorf("ccma: %v", err)
 		return 0
@@ -75,8 +81,9 @@ func contextHook(e *Env) (code int) {
 }
 
 // contextText is empty when there is only one account, since there is nothing to get wrong then. It
-// holds names and paths only: who is logged in is not needed, and limits would be old soon.
-func (e *Env) contextText(transcript string) (string, error) {
+// holds names and paths only: who is logged in is not needed, and limits would be old soon. current is
+// the account of the session, nil when it is not known.
+func (e *Env) contextText(current *ma.DetectedAccount) (string, error) {
 	d, err := ma.Detect(e.Inputs(), ma.DetectOptions{NoLogins: true})
 	if err != nil {
 		var known *ma.Error
@@ -85,9 +92,9 @@ func (e *Env) contextText(transcript string) (string, error) {
 		}
 		return "", err
 	}
-	current, err := e.sessionAccount(d, transcript)
-	if err != nil {
-		return "", err
+	known := current != nil
+	if !known {
+		current = &ma.DetectedAccount{}
 	}
 	var others []string
 	for _, a := range d.Accounts {
@@ -100,7 +107,7 @@ func (e *Env) contextText(transcript string) (string, error) {
 			others = append(others, names+" ("+e.tilde(a.ConfigDir)+")")
 		}
 	}
-	if len(others) == 0 {
+	if len(others) == 0 || !known && len(others) == 1 {
 		return "", nil
 	}
 	dir := e.tilde(current.ConfigDir)
@@ -109,6 +116,8 @@ func (e *Env) contextText(transcript string) (string, error) {
 	line := func(s string) { b.WriteString("\n- " + s) }
 	b.WriteString("This machine has several Claude Code accounts, each with its own config directory:")
 	switch {
+	case !known:
+		line("It is not known on which of them this session runs.")
 	case current.Name == "":
 		line("This session runs in " + dir + ", which is not one of the named accounts.")
 	case throughSlot:

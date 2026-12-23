@@ -243,8 +243,8 @@ func TestDispatch(t *testing.T) {
 // moveFixture: work holds a session sent to org-a; personal's login is in orgPersonal.
 func moveFixture(t *testing.T, orgPersonal string) (*fixture, string) {
 	f := newFixture(t)
-	f.account("work", "w@example.com")
 	f.write(".claude-personal/.claude.json", `{"oauthAccount":{"emailAddress":"p@example.com","accountUuid":"uuid-p","organizationUuid":"`+orgPersonal+`"}}`)
+	f.write(".claude-work/.claude.json", `{"oauthAccount":{"emailAddress":"w@example.com","accountUuid":"uuid-w","organizationUuid":"org-a"}}`)
 	id := "11111111-2222-3333-4444-555555555555"
 	cwd := filepath.Join(f.home, "proj")
 	f.write(".claude-work/projects/"+slugOf(cwd)+"/"+id+".jsonl",
@@ -301,5 +301,5 @@ func TestMoveRefusesLiveTargetCopy(t *testing.T) {
 	if code := f.run("move", "work:"+id, "personal", "--yes"); code != 1 {
 		t.Fatalf("code %d", code)
 	}
-	contains(t, f.errb.String(), "own copy of this session running")
+	contains(t, f.errb.String(), "personal:"+id+" is running")
 }

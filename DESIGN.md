@@ -74,15 +74,15 @@ account, and a token refresh would write one login into the other account's `.cr
 | `ccma use <account> [--stop]` | Switch the slot. Refuses while blockers run unless `--stop`. Prints the sessions it stopped with their resume commands and offers `ccma move` for each. |
 | `ccma run [account|@pool] [-- args]` | Launch `claude` with the spec's launch env (B1) under the named account, the first available of a pool (B6), or the directory's choice (below). In a terminal, and without `-p`, it stays as the parent and offers the next account when this one runs out. Otherwise it execs. |
 | `ccma continue [account] [--from A] [--yes] [--allow-org-change] [-- args]` | Move the newest session of this directory to the named or next account (as `move`), then run it there as `run` does. |
-| `ccma resume [account:]<id> [account] [--yes] [--allow-org-change] [-- args]` | Resume the copy that spec B4 `FindSession` takes, in its own directory, after a `move` when another account is named. Refuses a session that is or may be running in any account, and asks when an account that cannot be read may have a newer copy. Adds `--allow-account-switch`, after the question about another organization, when another login had the session last. |
-| `ccma pickup [account:]<id> [account] [--allow-org-change] [-- args]` | Start a new conversation in the current directory, on the named account or the directory's, with a prompt to read the end of the session's transcript, say where it stopped and wait. Copies nothing. `OrganizationsFor` (spec B8) says whether it crosses organizations, which needs the same consent as a move. |
+| `ccma resume [account:]<id> [account] [--yes] [--allow-org-change] [-- args]` | Resume the copy that spec B4 `FindSession` takes, in its own directory, after a `move` when another account is named. Refuses a session that is or may be running in any account, and asks when an account that cannot be read may have a newer copy. `OrganizationsFor` (spec B8) says whether to ask about another organization first, and gives the arguments, with `--allow-account-switch` when another login had the session. |
+| `ccma pickup [account:]<id> [account] [--allow-org-change] [-- args]` | Start a new conversation in the current directory, on the named account or the directory's, with a prompt to read the end of the session's transcript, say where it stopped and wait. Copies nothing. `OrganizationsFor` says whether to ask first, as for `resume`. |
 | `ccma which` | The directory's choice, its reason, and the availability of each option. |
 | `ccma claim <account> [DIR]`, `ccma unclaim` | Spec A3 `Claim` and `Unclaim`. |
 | `ccma exec [-- args]` | What the shim calls: exec `claude` under the directory's choice. Leaves an explicit `CLAUDE_CONFIG_DIR` alone. |
 | `ccma shim` | Print the shell function (`claude() { command ccma exec -- "$@"; }`) for bash, zsh and fish, and how to install a `claude` wrapper earlier in `PATH` for tools that do not read shell functions. The wrapper must not replace the real binary. |
 | `ccma find [account:]<id>` | Spec B4 `LocateSession` across all accounts, or only the named one. `FindSession` says what could not be looked into. |
 | `ccma sessions [--cwd DIR]` | Spec B4 `SessionsForAll` for a directory (default: the current one). |
-| `ccma move [account:]<id> <account> [--yes] [--allow-org-change]` | A bare id means the one other account that holds the session; with several it refuses, and when an account cannot be read it asks. Spec B8 `PlanMove` then `MoveSession`. Refuses a live or possibly live session and a target holding a diverged copy. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
+| `ccma move [account:]<id> <account> [--yes] [--allow-org-change]` | A bare id means the one other account that holds the session; with several it refuses, and when an account cannot be read it asks. Spec B8 `PlanMove` then `MoveSession`. Refuses a session that is or may be running in any account, a target holding a diverged copy, and a target whose settings keep its sessions elsewhere, since `claude` would not find it there. A hop whose `crossesOrg` is not `false` (another organization's admins may read the history; `from`, `to` and `reason` of the plan are in the question) needs an interactive yes or `--allow-org-change`; `--yes` alone is not enough. Prints how to continue: `cd <cwd> && ccma run <account> -- --resume <id>` (the `cd` when the cwd is known) and the plain `claude` form once the account is active. |
 | `ccma limits statusline [-- cmd args]` | Optional status line wrapper: runs the user's own status line command with the same stdin, prints its output, then records limits for the session's account. |
 | `ccma limits set <account> --until WHEN`, `ccma limits clear <account>` | Record or forget limits by hand (B5). |
 | `ccma limits hook` | Optional `StopFailure` hook: on a `rate_limit` error, records what the account's usage says (spec B2). |
@@ -132,9 +132,11 @@ rewritten as in `setup`, and a slot that went through the old path is linked str
 - Which account a running session uses is not the directory's choice: `claude` obeys only
   `CLAUDE_CONFIG_DIR`. `context`, `limits hook` and `limits statusline` therefore ignore claims, markers
   and `CLAUDE_CODE_MULTI_ACCOUNT`.
-- Claude Code can remove `CLAUDE_CONFIG_DIR` from the environment of its children
-  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). The `transcript_path` it gives to hooks lies in the config directory
-  and is used then. When the two disagree nothing is said or recorded.
+- Spec B3 `AccountOfHook` finds it from the payload, since Claude Code can remove `CLAUDE_CONFIG_DIR` from the
+  environment of its children (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). When it cannot tell, for example after a switch
+  under the session, the hooks say and record nothing. `ccma context` by hand then says that it is not known.
+- A limit is recorded only when `overriddenBy` is known and empty. With that variable it is not known, since keys are
+  removed too.
 - The text holds names and paths. No emails or organizations, which Claude does not need, and no limits,
   which would soon be old. With one account there is no text.
 - It names the skill only when it is installed: in the plugin that runs the hook, else in `skills/` of the
@@ -180,8 +182,7 @@ Other behaviour fixed during implementation:
   200 ms lock wait, skipping an entry that is already there (same window, model, until). Nothing is
   stored. Everything is under a recover and the exit code is always 0; if the environment cannot be
   set up, the command still runs unwrapped.
-- `limits statusline` and `limits hook` record for the login of the session they run in (the resolution, spec B5), and
-  record nothing when the resolution has `overriddenBy`.
+- `limits statusline` and `limits hook` record for the login of the session they run in (above, spec B5).
 
 ## Code layout
 

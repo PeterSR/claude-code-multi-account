@@ -124,11 +124,18 @@ choice.
 
 The id can have its account in front, `work:<id>`. Without it every account is searched, and the newest copy
 is used. When an account cannot be read, a newer copy can be there, so `resume` and `move` ask first, and
-`work:<id>` says that you mean that one. `resume` stops when the session runs in any account, and when its
-directory is not there any more. After a move it goes on under the new login, and asks again if that is in
-another organization. `pickup` leaves the session as it is, so it also works for one that is still running,
-and it uses the directory's account unless you name one. Both ask before another organization gets to see the
-conversation.
+`work:<id>` says that you mean that one. `resume` and `move` stop when the session runs in any account, and `resume`
+also when the directory of the session is not there any more. `pickup` leaves the session as it is, so it also works
+for one that is still running, and it uses the directory's account unless you name one.
+
+They ask before another organization gets to see the conversation, also in the account where it is when
+somebody has signed in to another organization there since. When that cannot be told, for example because an API key
+replaces a login, the question says why. If `claude` itself refuses a session that another login had,
+`ccma resume <id> -- --allow-account-switch` tells it that you mean it.
+
+When the `settings.json` of an account sets `CLAUDE_CONFIG_DIR`, `claude` keeps its sessions in that other directory. `ccma`
+does not follow that: `resume` and `move` say where they are and stop. `ccma run <account> -- --resume <id>`, in the
+directory of the session, resumes such a one.
 
 A session can also be in a directory without an account name, such as `~/.claude-ClientA` or the one that
 `CLAUDE_CONFIG_DIR` leads to. `find` and `sessions` then show the directory. `resume` and `pickup` work, but the
@@ -164,7 +171,8 @@ A limit belongs to the login, so a second directory with the same login is limit
 limit one model by itself. `ccma status` shows such a limit by Claude Code's short name for it, for example
 `fable 40%`, and it counts only when `claude` runs that model: the one the session last used, else
 `--model`, `ANTHROPIC_MODEL` or the account's settings. A limit is not recorded when a variable or setting,
-such as an API key, replaces the login.
+such as an API key, replaces the login, or when that cannot be told: with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`
+Claude Code hides its keys from hooks and the status line.
 
 To also record limits during a session, or in sessions `ccma run` did not start, add either or both of
 these to settings.json. They are independent of each other, and the plugin already has the second:

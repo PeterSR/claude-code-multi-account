@@ -45,6 +45,7 @@ in, look:
 
 1. `ccma find <id>` gives its account, status, directory and transcript path. If several accounts hold a
    copy, take the newest, which is first.
+   A warning names what it could not look into: tell the user, since a newer copy can be there.
 2. If its status is `live`, it is open somewhere else. Say so and ask before you go on.
 3. If it is in another account, reading it sends its content to the organization of this session's account.
    Compare the organizations in `ccma status`. Unless they are the same, tell the user and ask before you

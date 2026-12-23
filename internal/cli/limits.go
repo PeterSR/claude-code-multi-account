@@ -39,23 +39,30 @@ func cmdLimits(e *Env, args []string) int {
 	return 2
 }
 
-// recordHere notes limits for the login of the session that payload, the input of a hook or status
-// line, comes from. find gets the account. Nothing is recorded when something else than that
-// login is billed.
-func (e *Env) recordHere(payload any, find func(ma.Inputs, *ma.DetectedAccount) []ma.LimitEntry) {
-	in := e.Inputs()
-	var a *ma.DetectedAccount
-	d, err := ma.Detect(in, ma.DetectOptions{})
-	if err == nil {
-		a, err = e.sessionAccount(d, transcriptOf(payload))
+// hookAccount is the account of the session that payload, the input of a hook or status line, comes from. Claims, markers
+// and CLAUDE_CODE_MULTI_ACCOUNT say nothing about it, since claude obeys only CLAUDE_CONFIG_DIR.
+func (e *Env) hookAccount(payload any, opts ma.DetectOptions) (*ma.DetectedAccount, error) {
+	h, err := ma.AccountOfHook(e.Inputs(), payload, opts)
+	if err == nil && h.Account == nil {
+		err = fmt.Errorf("cannot tell which account this session runs on (%s)", h.Reason)
 	}
 	if err != nil {
-		e.errorf("ccma: cannot resolve the account: %v", err)
+		return nil, err
+	}
+	return h.Account, nil
+}
+
+// recordHere notes limits for the login of the session that payload comes from. find gets the account. Nothing is
+// recorded when something else than that login is billed, or may be.
+func (e *Env) recordHere(payload any, find func(ma.Inputs, *ma.DetectedAccount) []ma.LimitEntry) {
+	in := e.Inputs()
+	a, err := e.hookAccount(payload, ma.DetectOptions{})
+	if err != nil {
+		e.errorf("ccma: %v", err)
 		return
 	}
-	// OverriddenBy is about a start with LaunchEnv, which unsets this variable. This session has it.
-	if _, elsewhere := e.Vars[ma.EnvSecureStorageConfigDir]; elsewhere || len(a.OverriddenBy) > 0 {
-		return
+	if a.OverriddenBy == nil || len(a.OverriddenBy) > 0 {
+		return // nil: Claude Code hides its environment, so nobody knows
 	}
 	entries := find(in, a)
 	if len(entries) == 0 {

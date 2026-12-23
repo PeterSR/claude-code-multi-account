@@ -179,11 +179,15 @@ func (e *Env) announce(c *choice, overridden []string, always bool) {
 	if c.warning != "" {
 		e.errorf("warning: %s", c.warning)
 	}
-	if len(overridden) > 0 {
-		e.errorf("warning: these still override the login: %s", strings.Join(overridden, ", "))
-	}
+	e.warnOverridden(overridden)
 	if always {
 		e.errorf("running claude as %s (%s)", c.name, c.why)
+	}
+}
+
+func (e *Env) warnOverridden(by []string) {
+	if len(by) > 0 {
+		e.errorf("warning: these still override the login: %s", strings.Join(by, ", "))
 	}
 }
 

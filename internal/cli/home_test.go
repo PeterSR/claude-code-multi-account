@@ -253,9 +253,9 @@ func TestStatusShowsNamesAndHomes(t *testing.T) {
 	if n != 1 {
 		t.Errorf("homes %+v", doc.Homes)
 	}
-	text, err := f.e.contextText("")
+	text, err := f.e.contextText(nil)
 	must(t, err)
-	contains(t, text, "caterflow or work (~/")
+	contains(t, text, "not known on which", "caterflow or work (~/")
 }
 
 func TestMacLinkIsAskedFor(t *testing.T) {

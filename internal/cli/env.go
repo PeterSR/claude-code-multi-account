@@ -87,7 +87,8 @@ var hints = map[string]string{
 	ma.CodeLoginMismatch:  "Sign in to the right one with `ccma run <account>`, or accept this one with `ccma confirm <account>`.",
 	ma.CodeAliasConflict: "A name file and another directory have the same name. Rename the directory, or delete the file of that name in " +
 		"~/.local/share/claude-code-multi-account/aliases.",
-	ma.CodeSlotState: "`ccma use <account>` makes ~/.claude link straight to the account.",
+	ma.CodeConfigDirRedirected: "`ccma run <account> -- --resume <session-id>`, in the directory of the session, resumes one that is there.",
+	ma.CodeSlotState:           "`ccma use <account>` makes ~/.claude link straight to the account.",
 }
 
 // fail prints an error and returns exit code 1.
