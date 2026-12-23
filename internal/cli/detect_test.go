@@ -201,10 +201,12 @@ func TestAccountThatMayClaimTheDirectory(t *testing.T) {
 			f.account("personal", "p@example.com")
 		}
 		f.ok("claim", "personal")
+		other := map[bool]string{false: "default", true: "work"}[slot]
 		dir := filepath.Join(f.home, ".claude-personal")
 		lock(t, dir, 0)
 		for _, cmd := range []string{"exec", "run", "which"} {
-			f.refused([]string{cmd}, "~/.claude-personal", "cannot be read", "ccma run <account>")
+			f.refused([]string{cmd}, "personal (~/.claude-personal) cannot be read", "may be the account for this directory",
+				"make ~/.claude-personal readable, or remove it", "`ccma claim "+other+" ~`", "`ccma run "+other+"`")
 		}
 		if len(f.execd) != 0 {
 			t.Fatalf("slot %v: started %v", slot, f.execd)
@@ -212,11 +214,27 @@ func TestAccountThatMayClaimTheDirectory(t *testing.T) {
 		f.refused([]string{"run", "personal"}, "personal")
 
 		// naming an account, or an account that claims a nearer directory, leaves nothing open
-		other := map[bool]string{false: "default", true: "work"}[slot]
 		f.starts("run", other)
-		f.ok("claim", other)
+		f.ok("claim", other, "~") // as the message says, also where the shell leaves the ~
 		f.starts("exec")
 		f.ok("which")
+	}
+}
+
+// The account in the advice is one that can be started: not a ~/.claude that nobody has used.
+func TestAdviceNamesAnAccountThatStarts(t *testing.T) {
+	f := newFixture(t)
+	must(t, os.MkdirAll(f.e.Cwd, 0o755))
+	realClaude(t, f)
+	f.account("work", "w@example.com")
+	mem := filepath.Join(f.home, ".claude-mem")
+	must(t, os.Mkdir(mem, 0o755))
+	lock(t, mem, 0)
+	f.refused([]string{"exec"}, "mem (~/.claude-mem)", "`ccma claim work ~`", "`ccma run work`")
+	must(t, os.RemoveAll(filepath.Join(f.home, ".claude-work")))
+	f.refused([]string{"exec"}, "make ~/.claude-mem readable")
+	if s := f.errb.String(); strings.Contains(s, "ccma claim") || strings.Contains(s, "ccma run") {
+		t.Errorf("no account can be started: %s", s)
 	}
 }
 
@@ -338,8 +356,8 @@ func TestDirectoryThatCannotBeListed(t *testing.T) {
 			t.Errorf("%+v", doc)
 		}
 		// an account that cannot be seen may claim the directory, unless one is named
-		f.refused([]string{"exec"}, "IO_ERROR", "ccma run <account>")
-		f.refused([]string{"run"}, "IO_ERROR", "ccma run <account>")
+		f.refused([]string{"exec"}, "IO_ERROR", "make "+f.home+" readable", "`ccma run default`")
+		f.refused([]string{"run"}, "IO_ERROR", "make "+f.home+" readable", "`ccma run default`")
 		f.starts("run", "work")
 		f.starts("run", "default")
 		f.e.Vars["CLAUDE_CONFIG_DIR"] = filepath.Join(f.home, ".claude-work")

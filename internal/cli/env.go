@@ -92,6 +92,13 @@ var hints = map[string]string{
 
 // fail prints an error and returns exit code 1.
 func (e *Env) fail(err error) int {
+	if s, ok := err.(*stopped); ok {
+		e.errorf("error: %s (%s)", s.err.Message, s.err.Code)
+		for _, l := range s.lines {
+			e.errorf("%s", l)
+		}
+		return 1
+	}
 	if le, ok := err.(*ma.Error); ok && le.Code != "" {
 		at := ""
 		if le.Path != "" && !strings.Contains(le.Message, le.Path) {

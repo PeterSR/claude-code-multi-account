@@ -19,7 +19,9 @@ func cmdClaim(e *Env, args []string, add bool) int {
 	name, dir := p.Pos[0], e.Cwd
 	if len(p.Pos) == 2 {
 		dir = p.Pos[1]
-		if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		if dir == "~" { // not every shell expands it
+			dir = e.Home
+		} else if rest, ok := strings.CutPrefix(dir, "~/"); ok {
 			dir = filepath.Join(e.Home, rest)
 		} else if !filepath.IsAbs(dir) {
 			dir = filepath.Join(e.Cwd, dir)

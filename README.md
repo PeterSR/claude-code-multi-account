@@ -87,9 +87,17 @@ active one. `ccma which` tells you the answer and the reason. For an order of pr
 inside git working trees unless `CLAUDE_CODE_MULTI_ACCOUNT_CLI_TRUST_REPO_MARKERS=1`, so a cloned repository cannot pick your
 account.
 
-While an account cannot be read, for example for lack of permission, it is not known whether it claims
-the directory. When nothing else decides, `exec`, `run` and `which` then stop and say which account it is;
-`ccma run <account>` starts the one you name. A `~/.claude-<name>` that leads nowhere gives only a warning.
+When a directory `~/.claude-<name>` cannot be read, it may be the account for the directory you work in. Unless
+something else decides, `exec`, `run` and `which` then stop and say which directory it is, and so does plain
+`claude` with the shim. This also happens when it is no account at all but belongs to another tool. You can:
+
+- make that directory readable, or remove it if you do not need it;
+- choose an account for good: `ccma claim default ~` uses `default` for everything below your home directory. Give
+  another account or directory as you like;
+- choose one for this time only: `ccma run default`.
+
+When the home directory itself cannot be listed, `ccma claim` does not work either: make it readable, or use
+`ccma run`. A `~/.claude-<name>` that leads nowhere gives only a warning.
 
 `ccma exec` and `ccma run` do not pass on `CLAUDE_SECURESTORAGE_CONFIG_DIR`, also when there is only one account
 or `CLAUDE_CONFIG_DIR` is set: with it every account would use the login of one directory. If you keep your

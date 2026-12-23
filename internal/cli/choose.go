@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -72,6 +73,38 @@ func (e *Env) choose(args []string) (*choice, error) {
 	return c, nil
 }
 
+// stopped is an error with what the user can do about it.
+type stopped struct {
+	err   *ma.Error
+	lines []string
+}
+
+func (s *stopped) Error() string { return s.err.Error() }
+func (s *stopped) Unwrap() error { return s.err }
+
+// startable is an account that can be started, for an example: preferred when it is one, empty for none.
+func (e *Env) startable(preferred string) string {
+	d, err := ma.Detect(e.Inputs(), ma.DetectOptions{NoLogins: true})
+	if err != nil {
+		return ""
+	}
+	first := ""
+	for _, a := range d.Accounts {
+		if a.Name != "" && (a.Name == preferred || slices.Contains(a.Aliases, preferred)) {
+			return a.Name
+		}
+		first = cmp.Or(first, a.Name)
+	}
+	return first
+}
+
+func (e *Env) runOnce(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return []string{"  `ccma run " + name + "` starts " + name + " this one time"}
+}
+
 // chooseHere is choose for a launch in the current directory. When nothing claims the directory as far
 // as can be seen, but an account that cannot be read may, that is an error: the claim is written in the
 // account, and another one must not be started without a word.
@@ -84,8 +117,11 @@ func (e *Env) chooseHere(args []string) (*choice, error) {
 	l, err := ma.LaunchEnv(e.Inputs(), e.resolveOptions())
 	var le *ma.Error
 	if errors.As(err, &le) && le.Code == ma.CodeIOError {
-		return nil, &ma.Error{Code: le.Code, Path: le.Path,
-			Message: le.Message + ", so whether an account claims this directory is not known; `ccma run <account>` starts the one you name"}
+		dir := cmp.Or(le.Path, e.Home)
+		return nil, &stopped{
+			err:   &ma.Error{Code: le.Code, Message: e.tilde(dir) + " cannot be listed, so accounts may be missing"},
+			lines: append([]string{"One of them may be the account for this directory, so none is started. What you can do:", "  make " + e.tilde(dir) + " readable"}, e.runOnce(e.startable(c.name))...),
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -117,7 +153,15 @@ func (e *Env) chooseHere(args []string) (*choice, error) {
 		case ma.StateConflict:
 			e.errorf("warning: %s means two directories%s", at, instead)
 		default:
-			return nil, &ma.Error{Code: ma.CodeAccountUnavailable, Message: at + " cannot be read" + instead}
+			dir := e.tilde(u.ConfigDir)
+			s := &stopped{err: &ma.Error{Code: ma.CodeAccountUnavailable, Message: at + " cannot be read"}, lines: []string{
+				"It may be the account for this directory, so no other one is started. What you can do:",
+				"  make " + dir + " readable, or remove it if you do not need it"}}
+			if name := e.startable(c.name); name != "" {
+				s.lines = append(s.lines, "  `ccma claim "+name+" ~` uses "+name+" for good, for everything below your home directory; give another directory in place of ~ for less")
+				s.lines = append(s.lines, e.runOnce(name)...)
+			}
+			return nil, s
 		}
 	}
 	return c, nil
