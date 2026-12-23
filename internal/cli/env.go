@@ -65,6 +65,9 @@ type Env struct {
 
 	Mover Mover
 
+	// agreed are the unreadable session records that the user has said to go past, by session id and path.
+	agreed map[string]bool
+
 	// StopTimeout and StopPoll bound the wait after SIGTERM (defaults 30 s and 500 ms).
 	StopTimeout time.Duration
 	StopPoll    time.Duration

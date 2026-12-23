@@ -110,7 +110,7 @@ func TestUseStopTerminatesAndReportsResume(t *testing.T) {
 	if got := strings.Join(f.table.signals, ","); got != "terminated:300" {
 		t.Fatalf("signals %s", got)
 	}
-	contains(t, f.out.String(), "work:"+sid, "claude --resume "+sid, "ccma move work:"+sid)
+	contains(t, f.out.String(), "work:"+sid, "ccma resume work:"+sid, "ccma move work:"+sid)
 	if f.slotName() != "personal" {
 		t.Fatal("not switched")
 	}

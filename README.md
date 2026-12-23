@@ -123,10 +123,15 @@ choice.
                                  where it stopped
 
 The id can have its account in front, `work:<id>`. Without it every account is searched, and the newest copy
-is used. When an account cannot be read, a newer copy can be there, so `resume` and `move` ask first, and
-`work:<id>` says that you mean that one. `resume` and `move` stop when the session runs in any account, and `resume`
-also when the directory of the session is not there any more. `pickup` leaves the session as it is, so it also works
-for one that is still running, and it uses the directory's account unless you name one.
+is used. When an account cannot be read, a newer copy can be there, so `resume`, `move` and `continue` ask first, and
+`work:<id>` (for `continue`: `--from work`) says that you mean that one. They stop when the session runs in any
+account, and `resume` also when the directory of the session is not there any more. `pickup` leaves the session as it
+is, so it also works for one that is still running, and it uses the directory's account unless you name one.
+
+Claude Code records each running `claude` in the `sessions` directory of its account. When records there cannot be
+read, for example ones that `sudo claude` left, it cannot be told whether the session runs. `resume`, `move` and
+`continue` then name what cannot be read and ask, which `--yes` does not answer, so without a terminal they stop. A
+conversation cannot be moved from or to an account whose `sessions` directory cannot be listed.
 
 They ask before another organization gets to see the conversation, also in the account where it is when
 somebody has signed in to another organization there since. After a move that you agreed to, `resume` does not ask again

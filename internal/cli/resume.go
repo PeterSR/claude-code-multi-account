@@ -27,16 +27,22 @@ func cmdResume(e *Env, args []string) int {
 	if h = e.session(p.Pos[0]); h == nil {
 		return 1
 	}
-	if e.running(h) {
-		return 1
-	}
 	id, from := h.ID, h.Account.Name
 	at := e.shown(from, h.Account.ConfigDir)
 	if to != "" && from == "" {
 		e.errorf("session %s is in %s, an account without a name, so it cannot be moved; ccma resume %s resumes it there", id, at, id)
 		return 1
 	}
-	if !e.mayMiss(h, h.SessionCopy) {
+	// before anything is asked or moved: claude finds the session only from its directory
+	dir, err := e.resumeDir(h)
+	if err != nil {
+		return e.fail(err)
+	}
+	target := ""
+	if to != from {
+		target = to
+	}
+	if e.running(h, target) || !e.mayMiss(h, h.SessionCopy) {
 		return 1
 	}
 	c := &choice{}
@@ -56,11 +62,9 @@ func cmdResume(e *Env, args []string) int {
 		if code != 0 {
 			return code
 		}
-		return e.supervise(*resumed(res, to, p.Rest, c))
-	}
-	dir, err := e.resumeDir(h)
-	if err != nil {
-		return e.fail(err)
+		l := resumed(res, to, p.Rest, c)
+		l.dir = dir
+		return e.supervise(*l)
 	}
 	orgs, err := ma.OrganizationsFor(e.Inputs(), h.Session, h.Account)
 	if err != nil {

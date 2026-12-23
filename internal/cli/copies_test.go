@@ -150,7 +150,7 @@ func TestAccountThatSendsItsSessionsElsewhere(t *testing.T) {
 func TestQuestionSaysWhyItCannotBeTold(t *testing.T) {
 	key := `{"env":{"ANTHROPIC_API_KEY":"x"}}`
 	for name, c := range map[string]struct{ file, content, want string }{
-		"key of the target":  {".claude-personal/settings.json", key, "personal may send this conversation to another organization than before: something, such as an API key"},
+		"key of the target":  {".claude-personal/settings.json", key, "personal may send this conversation to another organization than before: something, such as an API key or CLAUDE_CONFIG_DIR in its settings, replaces its login."},
 		"key of the source":  {".claude-work/settings.json", key, "replaces the login of the account it is in"},
 		"nobody signed in":   {".claude-personal/.claude.json", "{}", "nobody is signed in there"},
 		"old transcript":     {".claude-work/projects/", `{"type":"user","cwd":"CWD"}` + "\n", "does not say everywhere"},

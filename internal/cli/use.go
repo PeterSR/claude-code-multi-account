@@ -184,9 +184,9 @@ func (e *Env) stopAndReport(account string, bl []CProc) int {
 		}
 		e.printf("stopped pid %d, session %s:%s", r.pid, account, r.session)
 		if r.cwd != "" {
-			e.printf("  resume: cd %s && claude --resume %s", shellQuote(r.cwd), r.session)
+			e.printf("  resume: cd %s && ccma resume %s:%s", shellQuote(r.cwd), account, r.session)
 		} else {
-			e.printf("  resume: claude --resume %s", r.session)
+			e.printf("  resume: ccma resume %s:%s", account, r.session)
 		}
 		e.printf("  continue in another account: ccma move %s:%s <account>", account, r.session)
 	}

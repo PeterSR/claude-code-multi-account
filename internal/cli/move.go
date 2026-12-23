@@ -22,7 +22,7 @@ func cmdMove(e *Env, args []string) int {
 	if h == nil {
 		return 1
 	}
-	if e.running(h) {
+	if e.running(h, target) {
 		return 1
 	}
 	from := e.moveSource(h, target)
@@ -121,18 +121,34 @@ func (libMover) Move(e *Env, ref ma.SessionRef, target string, yes, allowOrg boo
 func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.MoveResult, int) {
 	in := e.Inputs()
 	_, id, _ := strings.Cut(s, ":")
-	// a move into such an account succeeds, and then claude does not find the session there
+	plan, err := ma.PlanMove(in, s, target)
 	var le *ma.Error
-	if _, err := ma.FindSession(in, id, ma.FindSessionOptions{On: target, NoLogins: true}); errors.As(err, &le) && le.Code == ma.CodeConfigDirRedirected {
+	if errors.As(err, &le) && le.Code == ma.CodeConfigDirRedirected {
 		e.errorf("%s, where ccma does not move a session (%s); nothing was moved", le.Message, e.tilde(le.Path))
 		return nil, 1
 	}
-	plan, err := ma.PlanMove(in, s, target)
 	if err != nil {
 		return nil, e.fail(err)
 	}
-	if e.busy(s, plan.SourceStatus) || e.busy(target+":"+id, plan.TargetStatus) {
-		return nil, 1
+	// a status is unknown also when records of the account cannot be read, which the user can go past
+	var unsure []string
+	source, _, _ := strings.Cut(s, ":")
+	for _, end := range []struct{ account, status string }{{source, plan.SourceStatus}, {target, plan.TargetStatus}} {
+		if end.status == ma.SessionUnknown {
+			a, err := e.find(end.account)
+			if err != nil {
+				return nil, e.fail(err)
+			}
+			if end.status, err = e.recorded(a, id); err != nil {
+				return nil, e.fail(err)
+			}
+			if end.status == ma.SessionNone {
+				unsure = append(unsure, a.ConfigDir)
+			}
+		}
+		if e.busy(end.account+":"+id, end.status) {
+			return nil, 1
+		}
 	}
 	switch plan.TargetHolds {
 	case "diverged":
@@ -140,6 +156,9 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 		return nil, 1
 	case "other":
 		e.errorf("%s already holds files of this session but no transcript to compare; nothing was moved", target)
+		return nil, 1
+	}
+	if len(unsure) > 0 && !e.mayRun(id, unsure, unsure) {
 		return nil, 1
 	}
 	if plan.CrossesOrg != ma.TriFalse {
@@ -153,7 +172,8 @@ func (e *Env) moveSession(s, target, question string, yes, allowOrg bool) (*ma.M
 		e.errorf("not moved")
 		return nil, 1
 	}
-	res, err := ma.MoveSession(in, s, target, ma.MoveOptions{})
+	// Force goes past what cannot be read or checked, never past a session that is seen to run
+	res, err := ma.MoveSession(in, s, target, ma.MoveOptions{Force: len(unsure) > 0})
 	if err != nil {
 		return nil, e.fail(err)
 	}
@@ -174,7 +194,7 @@ func (e *Env) orgConsent(orgs *ma.Organizations, target, consequence, question s
 	case ma.ReasonAccountUnknown:
 		e.printf("%s may belong to another organization than this conversation has been sent to: nobody is signed in there, as far as can be seen.", target)
 	case ma.ReasonAccountLoginReplaced:
-		e.printf("%s may send this conversation to another organization than before: something, such as an API key, replaces its login.", target)
+		e.printf("%s may send this conversation to another organization than before: something, such as an API key or CLAUDE_CONFIG_DIR in its settings, replaces its login.", target)
 	case ma.ReasonSessionLoginReplaced:
 		e.printf("%s may belong to another organization than this conversation has been sent to: something, such as an API key, replaces the login of the account it is in.", target)
 	default:
